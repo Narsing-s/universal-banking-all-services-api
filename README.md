@@ -918,28 +918,68 @@ The project follows an API-led integration pattern: the API contract defines the
 
 ```mermaid
 flowchart TD
-    A[Client Applications / Postman] --> B[HTTP Listener :8081]
-    B --> C[RAML 1.0 API Contract]
-    C --> D[APIkit Router]
-    D --> E[MuleSoft Banking Flows]
-    E --> F[Validation & Business Rules]
-    F --> G[Snowflake Connector]
-    G --> H[(Snowflake Banking Data)]
-    E --> I[Email Connector / SMTP]
-    E --> J[WhatsApp Provider Integration]
-    E --> K[Amazon SNS Connector]
-    E --> L[Global Error Handler & Logs]
+    A["Client Applications / Postman"] --> B["HTTP Listener<br/>port 8081"]
+    B --> C["RAML 1.0 API contract"]
+    C --> D["APIkit Router<br/>resource + method dispatch"]
+
+    D --> E1["Account & Customer flows<br/>create / get / update / delete"]
+    D --> E2["Payments & Transfers<br/>deposit / withdraw / UPI / IMPS / NEFT / RTGS"]
+    D --> E3["Cards & Beneficiaries<br/>issue / retrieve / manage"]
+    D --> E4["Loans, Deposits & Salary<br/>loan / FD / RD / salary"]
+    D --> E5["OTP & WhatsApp Assistance"]
+
+    subgraph MULE["MuleSoft resource-flow processing"]
+      direction TB
+      P1["Capture request payload + path/query attributes"]
+      P2["DataWeave 2.0<br/>normalize data, derive values, build payloads"]
+      P3{"Choice processors<br/>validations + business rules"}
+      P4["Snowflake SELECT<br/>load account / customer / beneficiary state"]
+      P5{"Business decision<br/>duplicate? active? balance? limit? expiry?"}
+      P6["Snowflake INSERT / UPDATE / DELETE<br/>persist banking changes"]
+      P7["Snowflake SELECT<br/>read back current result where implemented"]
+      P8["DataWeave response mapping<br/>success / rejected / not found"]
+      P1 --> P2 --> P3 --> P4 --> P5
+      P5 -->|"Allowed"| P6 --> P7 --> P8
+      P5 -->|"Rejected / not found"| P8
+      P3 -->|"Invalid request"| P8
+    end
+
+    E1 --> P1
+    E2 --> P1
+    E3 --> P1
+    E4 --> P1
+    E5 --> P1
+
+    P2 -. "Configured notification branch" .-> N1["Email Connector / SMTP"]
+    P2 -. "Configured notification branch" .-> N2["WhatsApp HTTP provider"]
+    P6 -. "Where configured" .-> N3["Amazon SNS connector"]
+
+    P1 -. "Unhandled processor / connector error" .-> X["Global Error Handler"]
+    P2 -.-> X
+    P3 -.-> X
+    P4 -.-> X
+    P6 -.-> X
+    P7 -.-> X
+    X --> X2["Map error to HTTP status + JSON response<br/>and write diagnostic logs"]
+    P8 --> R["HTTP response to client"]
+
+    H[("Snowflake banking tables")] <--> P4
+    P6 --> H
+    P7 --> H
 ```
 
-### Typical request lifecycle
+### How a request moves through the actual Mule implementation
 
-1. A client sends a JSON request to a banking resource.
-2. The HTTP Listener receives the request and APIkit routes it using the RAML definition.
-3. The Mule flow validates the input and retrieves any required customer/account information.
-4. The flow applies the relevant business checks.
-5. Snowflake operations read or update the banking records.
-6. Where configured, the flow triggers email, WhatsApp or SNS communication.
-7. The API returns a structured response to the caller.
+1. **Entry and routing:** A client sends an HTTP request to the Mule HTTP Listener on port `8081`. APIkit uses the RAML 1.0 contract to dispatch the resource and HTTP method to its implementation flow.
+2. **Request capture:** The resource flow captures body, path parameters and query parameters in Mule variables. For example, account operations use account-number variables; payment flows capture sender, beneficiary and amount values.
+3. **DataWeave processing:** DataWeave 2.0 prepares values and response payloads. Depending on the resource, this includes generating identifiers, mapping request fields, calculating a remaining balance or formatting a response.
+4. **Choice-based validation:** Choice processors route the request according to its business conditions. Examples in the implementation include checking an active account, detecting an existing customer/card/loan/salary record, checking available funds, validating a transfer amount and checking OTP status/expiry.
+5. **Snowflake read:** Snowflake SELECT operations load the state needed for the decision. Examples include looking up an account in `BANK_CUSTOMER_DATA`, a beneficiary in `BENEFICIARY_DETAILS`, a card in `CARDS`, or an OTP in `OTP_DETAILS`.
+6. **Persist the outcome:** When the flow's conditions allow the operation, Snowflake INSERT/UPDATE/DELETE processors persist the result. For example, deposit updates the account balance and appends a transaction object; salary creation inserts a `PENDING` salary record; OTP generation inserts a record with an expiry timestamp.
+7. **Response and notifications:** DataWeave maps the selected success or failure branch into JSON. Flows that have notification processors invoke their configured email/SMTP or WhatsApp provider route; notification handling is a side branch, not a prerequisite common to every API.
+8. **Errors:** The shared global error handler handles configured APIkit and processing errors, maps them to an HTTP response and supports diagnostic logging.
+
+**Important:** The diagram shows the common implementation pattern, not a claim that every endpoint executes every box. Individual flows have their own processor order and branches. The UPI/IMPS/NEFT/RTGS and transfer flows implement application-side validation and Snowflake persistence; they do not by themselves connect to live interbank payment rails. Amazon SNS is shown as an optional integration point where configured, not as a step executed by every request.
 
 ## 🧰 Technology stack
 
