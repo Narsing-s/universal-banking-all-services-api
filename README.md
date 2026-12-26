@@ -150,6 +150,370 @@ Loan decisions in this project are application logic, not a regulated credit app
 
 ---
 
+## 🔬 Complete MuleSoft flow-by-flow walkthrough
+
+This section follows the actual Mule XML implementation in `src/main/mule/`. Each flow below explains what enters the flow, the important processing steps, what is read or changed in Snowflake, and what the client receives. Flow names are shown as they appear in the project, with the corresponding API resource where applicable.
+
+> **How to read these flows:** APIkit receives and routes the HTTP request using the RAML contract. The implementation flow then validates input, calls Snowflake or an external connector, applies its Choice routes, transforms the result with DataWeave, and returns a response. Notification delivery is a separate side effect and may fail independently of the core banking database operation.
+
+### 1. API entry, health and shared configuration
+
+| Mule XML / flow | How the flow works |
+|---|---|
+| `global/api-kit-router.xml` — `universal-banking-all-services-sapi-main` | Receives the request routed from the HTTP Listener and hands it to APIkit. APIkit uses the RAML contract to match the HTTP method and resource to the correct implementation flow. Unsupported paths or methods are handled through the shared error handling. |
+| `apiHealthCheck/api-health-check.xml` — `GET /health` | Starts the health-check flow, prepares the API name and version, evaluates the service status, maps the status into a response and returns a lightweight health result. It is intended to confirm that the Mule API is responding; it is not a full Snowflake or external-provider dependency test. |
+| `global/global-Elements.xml` — shared configurations | Defines the HTTP Listener and APIkit configuration, Snowflake connection, validation configuration, outbound HTTP requester configurations, SMTP email connection and Amazon SNS configuration. The business flows reuse these shared connectors instead of defining a separate connection for every request. |
+| `global/globalError-handling.xml` — `Global_Error_Handler` | Centralizes error-to-response transformation. Errors raised by APIkit, validation or downstream processing are converted into a structured response rather than leaving every flow to build its own generic error body. |
+| `global/console.xml` — console flow | Provides the APIkit console support and its response transformation for exploring the API contract during development. |
+
+### 2. Customer account lifecycle
+
+#### `post-account-creation.xml` — `POST /accounts`
+
+1. Receives the new customer details and request attributes.
+2. Checks required input and routes invalid data to the validation/error path.
+3. Looks up the submitted bank/IFSC details and checks whether the customer/account information already exists.
+4. If a matching record exists, returns the duplicate/existing-account response instead of inserting another account.
+5. For a new customer, generates an account number and prepares the customer/account values.
+6. Inserts the new customer record into `BANK_CUSTOMER_DATA` in Snowflake.
+7. Builds an HTML account-confirmation email and sends it through the configured SMTP connector.
+8. Returns the account-creation response.
+
+**Key idea:** validate → check existing customer → generate account number → persist customer/account → notify → respond.
+
+#### `get-accounts-by-accountNumber.xml` — `GET /accounts/{accountNumber}`
+
+1. Reads the account number from the URI parameter.
+2. Queries Snowflake for the matching account/customer record.
+3. If no record is found, follows the account-not-found response path.
+4. If found, maps the returned account fields into the response.
+5. Retrieves the configured bank/customer information used to prepare an account-details email.
+6. Sends the email and returns the account response.
+
+#### `get-accountsdetailes-by-status.xml` — `GET /accounts`
+
+1. Reads the requested account status from the query parameter.
+2. Queries the account data for the requested status (for example, active or inactive).
+3. Checks whether matching records were returned.
+4. Maps the matching account records into the response; if none are found, follows the no-record response path.
+5. The flow includes an email notification branch for the returned account information.
+6. Returns the status-filtered account data.
+
+#### `patch-accountdetailes-by-accountNumber.xml` — `PATCH /accounts/{accountNumber}`
+
+1. Reads the account number and the fields supplied for update.
+2. Looks up the account in Snowflake before attempting the update.
+3. If the account does not exist, returns the not-found path.
+4. If it exists, applies the requested account/customer field updates.
+5. Converts the database result into a JSON response.
+6. Builds and attempts to send an account-update email; the email error is handled separately so the response path can report the update result.
+
+#### `delete-accountdeatiles-by-accountNumber.xml` — `DELETE /accounts/{accountNumber}`
+
+1. Reads the account number from the path.
+2. Checks Snowflake for the requested account and retrieves the customer name/details needed for the result.
+3. If the account is absent, returns the account-not-found response.
+4. If it exists, executes the account deletion operation.
+5. Builds an account-deletion email and sends it using SMTP.
+6. Returns the deletion result.
+
+**Operational note:** deletion is a destructive operation. Use test records and confirm the database-side relationship/retention requirements before using it with real data.
+
+### 3. Cash deposit and withdrawal
+
+#### `post-deposit.xml` — `POST /accounts/{accountNumber}/deposit`
+
+1. Receives the account number and deposit amount.
+2. Looks up the account in Snowflake and checks that the requested account exists.
+3. On the valid-account path, updates the customer's balance by adding the deposit amount.
+4. Prepares the updated balance and transaction/reference information.
+5. Uses notification branches for the configured channels: email, UltraMsg WhatsApp, Amazon SNS and Twilio messaging.
+6. Returns the deposit result; missing-account and unsuccessful-update paths return their corresponding responses.
+
+#### `post-withdraw.xml` — `POST /accounts/{accountNumber}/withdraw`
+
+1. Receives the account number and requested withdrawal amount.
+2. Retrieves the account and current available balance from Snowflake.
+3. Routes missing accounts to the record-not-found response and routes an amount greater than the available balance to the insufficient-balance response.
+4. Calculates the remaining balance and updates the account record.
+5. Checks the update result and prepares the transaction/reference and balance details.
+6. Sends configured notifications through email, UltraMsg, Amazon SNS and Twilio branches.
+7. Returns the withdrawal result and remaining-balance information.
+
+### 4. Card services
+
+#### `post-cards-creation.xml` — `POST /cards`
+
+1. Receives account number, card type and card network.
+2. Retrieves and validates the customer/account from Snowflake.
+3. Checks whether a matching card already exists to prevent duplicate card creation.
+4. If a duplicate exists, follows the already-exists response path.
+5. Otherwise generates the card number, CVV and expiry date in the Mule flow.
+6. Inserts the new card record into the `CARDS` data table.
+7. Retrieves customer contact details and uses Scatter-Gather to run the configured notification branches, including email and WhatsApp.
+8. Returns the card-creation result.
+
+**Security note:** generated card data in this project is for demonstration/testing. Do not use this implementation to issue real payment cards or expose CVV/full card numbers in logs, emails or ordinary API responses.
+
+#### `get-cards-by-accountnumber.xml` — `GET /cards`
+
+1. Reads the account number from the request.
+2. Queries the card records associated with that account.
+3. Checks whether card records are available.
+4. Maps the card information into the response when found.
+5. Uses the flow's card-not-found error path when no card is available, and returns the resulting JSON payload.
+
+### 5. Beneficiary management
+
+#### `post-beneficiaries-creation.xml` — `POST /beneficiaries`
+
+1. Receives the owner account number and beneficiary name, account number, IFSC, bank name and optional nickname.
+2. Confirms that the owner account exists.
+3. Searches for an existing beneficiary matching the account/beneficiary details.
+4. If already registered, returns the duplicate-beneficiary path.
+5. If new, creates a beneficiary identifier and inserts the record into `BENEFICIARY_DETAILS`.
+6. Retrieves customer contact details and uses Scatter-Gather notification branches for email and WhatsApp.
+7. Returns the beneficiary-created response.
+
+#### `get-beneficiries-by-accountnumber.xml` — `GET /beneficiaries`
+
+1. Reads the owner account number.
+2. Verifies that the customer account exists.
+3. Retrieves all beneficiary records associated with that account.
+4. Handles the cases where the account is unknown or no beneficiaries are registered.
+5. Maps the beneficiary collection into the response.
+
+#### `get-beneficiries-by-beneficiryId.xml` — `GET /beneficiaries/{beneficiaryId}`
+
+1. Reads the beneficiary ID from the URI.
+2. Queries the beneficiary data for that ID.
+3. Checks whether the record exists.
+4. Returns the mapped beneficiary details or the beneficiary-not-found response.
+
+#### `delete-beneficiary-by-beneficaryId.xml` — `DELETE /beneficiaries/{beneficiaryId}`
+
+1. Reads the beneficiary ID.
+2. Looks up the beneficiary record before deletion.
+3. If found, deletes the matching beneficiary and returns a success response.
+4. If not found, returns the not-found status and response.
+
+### 6. Money transfer and payment-channel flows
+
+These are separate Mule flows because each payment resource has its own request fields and validation path. The flows below update the application's Snowflake records; they do not connect to certified external UPI/IMPS/NEFT/RTGS payment rails.
+
+#### `post-money-transfer.xml` — `POST /money-transfer`
+
+1. Receives source account, beneficiary ID, amount, transfer mode and remarks.
+2. Retrieves the active source customer/account.
+3. Checks that the source account exists and reads its balance.
+4. Retrieves the beneficiary record using the beneficiary ID and resolves the beneficiary account.
+5. Checks that the beneficiary exists and that the source has sufficient balance.
+6. Debits the source account and updates the source balance in Snowflake.
+7. Credits the beneficiary account and updates the beneficiary balance.
+8. Inserts the transfer/transaction record with the generated transaction ID.
+9. Returns the money-transfer result.
+
+#### `post-payment-by-upi.xml` — `POST /payments/upi`
+
+1. Receives source account, UPI ID, amount and remarks; validates that the amount is valid.
+2. Retrieves the source account and checks its status and available balance.
+3. Resolves the beneficiary using the UPI ID and checks beneficiary/account status.
+4. Prevents a self-transfer and validates the transfer amount against the daily limit.
+5. Checks for a duplicate transaction before making balance changes.
+6. Within the transfer processing path, debits the sender, credits the receiver and stores the transaction history in Snowflake.
+7. Builds the success response and attempts configured customer notifications using Scatter-Gather branches, including email and WhatsApp.
+8. Uses the error-propagation path when the core transfer operation fails.
+
+#### `post-payments-by-imps.xml` — `POST /payments/imps`
+
+1. Receives source account, beneficiary account/name, IFSC, amount and remarks.
+2. Retrieves the source account and checks that the source record exists.
+3. Resolves the beneficiary account and checks that it exists.
+4. Validates that the source balance is sufficient.
+5. Debits the source account and updates its balance.
+6. Credits the beneficiary account and updates its balance.
+7. Inserts the IMPS transfer transaction details in Snowflake.
+8. Returns the transfer response.
+
+#### `post-payments-by-neft.xml` — `POST /payments/neft`
+
+1. Receives source account, beneficiary account/name, IFSC, amount and remarks.
+2. Retrieves source account details and verifies that the source account exists.
+3. Looks up the beneficiary and handles the beneficiary-not-found case.
+4. Checks that the source balance can cover the requested amount.
+5. Updates the source balance after debit.
+6. Updates the beneficiary balance after credit.
+7. Inserts the NEFT transaction record and returns the result.
+
+#### `post-payments-by-rtgs.xml` — `POST /payments/rtgs`
+
+1. Receives the source/beneficiary account details, IFSC, amount and remarks.
+2. Applies the RTGS minimum amount validation configured in the flow (₹2,00,000).
+3. Verifies the source account and retrieves its balance.
+4. Verifies the beneficiary account.
+5. Checks that sufficient source balance is available.
+6. Debits the source account and credits the beneficiary account.
+7. Inserts the RTGS transaction details in Snowflake.
+8. Returns the transfer success response or the relevant validation/not-found response.
+
+#### `get-moneytransfer-by-accountnumber.xml` — `GET /money-transfer`
+
+1. Reads the account number.
+2. Queries money-transfer history for that account.
+3. Checks whether matching transfer records are available.
+4. Maps the returned transfer records into the response and handles an empty result.
+5. Returns the money-transfer history.
+
+#### `get-transactions-by-accountnumber.xml` — `GET /accounts/{accountNumber}/transactions`
+
+1. Reads the account number and verifies that the account exists.
+2. If the account is missing, returns the account-not-found response.
+3. Retrieves the account's transaction records from Snowflake.
+4. Converts the database result into the expected JSON/statement response shape.
+5. Builds the transaction response and follows the configured customer email notification branch.
+6. Returns the transaction history.
+
+### 7. Loan application flows
+
+#### `post-loan-creation.xml` — `POST /loans`
+
+1. Receives account number, loan type, loan amount and tenure.
+2. Validates that all required loan fields are present.
+3. Retrieves the customer account.
+4. Retrieves the customer's balance and salary information for the implemented eligibility checks.
+5. Routes missing salary, low salary, low balance or an amount exceeding the configured checks to their respective rejection paths.
+6. For an eligible request, retrieves existing loan details and calculates the interest/EMI values using the flow's configured logic.
+7. Generates an application ID and inserts the loan application into the `LOAN` table.
+8. Transforms and returns the loan-application response.
+
+#### `get-loans-by-accountnumber.xml` — `GET /loans`
+
+1. Reads the account number.
+2. Queries loan applications associated with the account.
+3. Checks whether any applications exist.
+4. Returns the mapped loan list or the no-applications response.
+
+#### `get-loans-by-applicationId.xml` — `GET /loans/{applicationId}`
+
+1. Reads the application ID from the path.
+2. Queries the loan record for that application.
+3. Checks for a matching record.
+4. Returns the loan details or the not-found response.
+
+### 8. Fixed and recurring deposit flows
+
+#### `post-fixed-deposit.xml` — `POST /fixed-deposits`
+
+1. Receives account number, deposit amount, tenure in months and interest-payout preference.
+2. Retrieves the customer account and checks that it exists.
+3. Compares the requested deposit amount with the available balance.
+4. If the balance is insufficient, returns the insufficient-balance response.
+5. Calculates interest/maturity values and the maturity date using the configured flow logic.
+6. Debits the deposit amount from the customer's account.
+7. Inserts the fixed-deposit record into `FIXED_DEPOSIT_DETAILS` and stores the associated transaction information.
+8. Returns the fixed-deposit ID and maturity-related response fields.
+
+#### `get-fixeddeposit-by-accountNumber.xml` — `GET /fixed-deposits`
+
+1. Reads the account number.
+2. Retrieves fixed-deposit records for that account.
+3. Checks whether deposits exist.
+4. Maps and returns the deposit details or the no-deposits response.
+
+#### `post-recuring-deposit.xml` — `POST /recurring-deposits`
+
+1. Receives the account number, monthly installment amount, tenure and deposit details.
+2. Retrieves the customer and contact information.
+3. Checks the account and available balance for the configured initial processing.
+4. Updates the relevant account balance and prepares recurring-deposit values such as deposit ID, interest rate, start date, next installment date, installment counters and maturity information.
+5. Inserts the recurring-deposit record into `RECURRING_DEPOSIT_DETAILS`.
+6. Logs the processing result and uses Scatter-Gather notification branches for email and WhatsApp.
+7. Returns the recurring-deposit response.
+
+#### `get-recuring-deposits-by-accountnumber.xml` — `GET /recurring-deposits`
+
+1. Reads and validates the account number.
+2. Queries recurring-deposit records for the account.
+3. Handles a missing account number or internal database error through the configured error paths.
+4. Maps the result to JSON and returns the recurring-deposit details.
+
+### 9. Salary credit flows
+
+#### `post-salary.xml` — `POST /salary`
+
+1. Receives account number, employer name, monthly salary, salary date and remarks.
+2. Validates the mandatory account number and salary amount.
+3. Retrieves customer and contact details from Snowflake.
+4. Checks existing salary records to prevent the same salary credit from being inserted again.
+5. On a valid new request, inserts the salary details.
+6. Updates the customer's account balance with the salary credit and updates the salary processing status.
+7. Uses Scatter-Gather notification branches to send email and WhatsApp messages.
+8. Returns the salary-credit response. The flow also defines error handling for failures during processing.
+
+#### `get-salary-deatiles-by-accountnumber.xml` — `GET /salary`
+
+1. Reads the account number.
+2. Retrieves salary records for the account.
+3. Checks the query result and maps the matching salary details into JSON.
+4. Returns the salary history or the relevant no-record response.
+
+#### `get-salary-by-salaryid.xml` — `GET /salary/{salaryId}`
+
+1. Reads the salary ID from the URI.
+2. Queries Snowflake for the matching salary record.
+3. Returns the mapped salary details when found or the 404 response when no matching salary exists.
+
+### 10. OTP authentication flows
+
+#### `post-otp-generate.xml` — `POST /auth/otp/generate`
+
+1. Receives mobile number and OTP purpose.
+2. Validates that both values are present.
+3. Looks up the customer using the mobile number.
+4. If the customer is not found, returns the invalid-customer/mobile response.
+5. Generates an OTP and reference ID and inserts the OTP record into `OTP_DETAILS`.
+6. Uses Scatter-Gather to attempt OTP communication through email and WhatsApp branches.
+7. Captures notification outcomes and returns the OTP-generation response.
+
+#### `post-otp-verify.xml` — `POST /auth/otp/verify`
+
+1. Receives mobile number and OTP and validates both required inputs.
+2. Retrieves the OTP record for the mobile number.
+3. Checks whether the record exists, whether it has already been verified, whether the supplied OTP matches and whether it has expired.
+4. Routes missing, already-used, incorrect and expired OTP cases to their respective error responses.
+5. When valid, updates the OTP verification status in `OTP_DETAILS`.
+6. Uses the configured email and WhatsApp notification branches and returns the OTP-verified response.
+
+### 11. WhatsApp customer assistance
+
+#### `post-whatsapp-assistance.xml` — `POST /assistance/whatsapp`
+
+1. Receives a customer's mobile number and message/command.
+2. Verifies that the mobile number belongs to a known customer.
+3. Retrieves account information for the customer and maps database array results into JSON.
+4. Routes the incoming command to the matching assistance path.
+5. For account-detail requests, retrieves account data and masks sensitive fields before preparing the response.
+6. For balance requests, retrieves the account balance.
+7. For mini-statement requests, retrieves recent transaction information.
+8. Sends the response through the configured UltraMsg WhatsApp integration.
+9. Returns a status/response for recognized or unknown commands.
+
+### 12. Cross-cutting flow patterns used in this project
+
+| MuleSoft pattern | Where it appears | Why it is used |
+|---|---|---|
+| APIkit routing | Main API router | Routes HTTP methods and paths from the RAML contract to the correct implementation flow. |
+| Choice | Most account, payment, OTP and retrieval flows | Separates success paths from invalid input, missing records, duplicate records, insufficient balance and other business outcomes. |
+| DataWeave Transform Message | Request/response mapping and database-result mapping | Converts request payloads and Snowflake results into the structures expected by the next processor or API client. |
+| Scatter-Gather | OTP, card, beneficiary, salary, deposit/withdraw and notification-enabled flows | Runs independent notification routes, such as email and WhatsApp, as parallel processing branches where configured. |
+| Try / On Error Continue / On Error Propagate | Notification and payment processing | Controls whether a secondary notification failure is handled locally or a core processing failure is propagated. |
+| Snowflake Database Connector | Customer, account, card, OTP, payment, loan, deposit, beneficiary and salary flows | Reads and persists application data. |
+| HTTP Request / external messaging connectors | WhatsApp and notification flows | Calls configured external providers to deliver customer communications. |
+
+**Important implementation distinction:** the descriptions above reflect the Mule XML processors and flow branches in this repository. A flow containing a notification branch does not guarantee delivery by the external provider; provider credentials, connectivity and provider response must be checked independently. Likewise, the payment-channel resources demonstrate application-side orchestration and Snowflake balance/transaction updates, not settlement through live banking networks.
+
+---
+
 ## 🧭 Architecture at a glance
 
 The project follows an API-led integration pattern: the API contract defines the resources, MuleSoft orchestrates request processing and integrations, and Snowflake stores the banking records.
