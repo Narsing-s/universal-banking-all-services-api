@@ -512,6 +512,404 @@ These are separate Mule flows because each payment resource has its own request 
 
 **Important implementation distinction:** the descriptions above reflect the Mule XML processors and flow branches in this repository. A flow containing a notification branch does not guarantee delivery by the external provider; provider credentials, connectivity and provider response must be checked independently. Likewise, the payment-channel resources demonstrate application-side orchestration and Snowflake balance/transaction updates, not settlement through live banking networks.
 
+
+### 13. Code-level walkthrough — what the processors actually execute
+
+The descriptions above explain the business sequence. This section goes one level deeper and shows representative excerpts copied from the Mule XML files. These are implementation excerpts, not pseudocode. The complete processor order, connector attributes, parameter maps, Choice conditions and error scopes remain in the linked XML file for each flow.
+
+#### A. Account creation — Snowflake lookup, duplicate decision and insert
+
+**File:** `postMethodFlowImplimentations/post-account-creation.xml`
+
+The flow first stores request information in variables. `inputAttributes` is built from query parameters, while `inputPayload` is built from the incoming body. A `choice` checks required customer fields before the Snowflake lookup.
+
+The lookup joins the IFSC master with existing customer data. The bind parameters are supplied separately from the SQL text:
+
+```sql
+SELECT
+    c.ACCOUNTNUMBER,
+    c.MONTHLYSALARY,
+    c.BALANCE,
+    i.IFSC_CODE,
+    i.BRANCH_NAME
+FROM BANK_IFSC_MASTER i
+LEFT JOIN BANK_CUSTOMER_DATA c
+ON (
+       c.EMAIL = :email
+    OR c.DATEOFBIRTH = :dateOfBirth
+    OR c.AADHAARNUMBER = :aadhaarNumber
+)
+WHERE UPPER(i.BANK_NAME) = UPPER(:bankName);
+```
+
+After the select, the flow extracts the first result row and checks `vars.accountNumber != null`. The duplicate branch creates a 409-style response; the new-customer branch generates an account number and inserts the values:
+
+```dataweave
+%dw 2.0
+output application/json
+---
+{
+    accountNumber: (floor(random() * 10000) + 856974568600) as String
+}
+```
+
+```sql
+insert into bank_customer_data
+(FullName,dateOfBirth,mobileNumber,bankName,email,address,
+ aadhaarNumber,accountNumber,ifsc_code,branch_name,upiid)
+values
+(:FullName,:dateOfBirth,:mobileNumber,:bankName,:email,:address,
+ :aadhaarNumber,:accountNumber,:ifsc_code,:branch_name,:upiid);
+```
+
+The insert uses a Snowflake input-parameter map populated from `vars.inputPayload`, `vars.inputAttributes` and generated variables. The flow then builds an HTML email body, invokes `email:send`, and transforms the final result to JSON. The account number generation shown here is the current demo implementation; it is not a collision-proof bank account-number allocation service.
+
+#### B. Deposit — balance increment and transaction-array append
+
+**File:** `postMethodFlowImplimentations/post-deposit.xml`
+
+The flow selects the account by the bound account number, then executes an update that increments the balance and appends a transaction object to the `TRANSACTIONS` array:
+
+```sql
+UPDATE MYDATABASE.PUBLIC.BANK_CUSTOMER_DATA
+SET
+    BALANCE = COALESCE(BALANCE, 0) + :amount,
+    TRANSACTIONS = ARRAY_APPEND(
+        COALESCE(TRANSACTIONS, ARRAY_CONSTRUCT()),
+        OBJECT_CONSTRUCT(
+            'accountNumber', ACCOUNTNUMBER,
+            'transactionType', 'DEPOSIT',
+            'amount', :amount,
+            'balanceAfterTransaction', COALESCE(BALANCE, 0) + :amount,
+            'timestamp', CURRENT_TIMESTAMP()
+        )
+    ),
+    LAST_TRANSACTION_DATE = CURRENT_TIMESTAMP()
+WHERE ACCOUNTNUMBER = :accountNumber;
+```
+
+After the database operation, the flow reads the account again and uses DataWeave to prepare the response. The response includes the transaction ID, amount, INR currency, balance and timestamp. Notification processors are downstream side effects; their delivery should be verified independently.
+
+#### C. Withdrawal — available-balance check and balance replacement
+
+**File:** `postMethodFlowImplimentations/post-withdraw.xml`
+
+The flow retrieves the account first and routes the request based on the available balance. For the update branch, the calculated remaining balance is passed as `:balance`:
+
+```sql
+UPDATE MYDATABASE.PUBLIC.BANK_CUSTOMER_DATA
+SET
+    BALANCE = :balance,
+    TRANSACTIONS = ARRAY_APPEND(
+        COALESCE(TRANSACTIONS, ARRAY_CONSTRUCT()),
+        OBJECT_CONSTRUCT(
+            'accountNumber', ACCOUNTNUMBER,
+            'transactionType', 'WITHDRAW',
+            'amount', :amount,
+            'balanceAfterTransaction', :balance,
+            'timestamp', CURRENT_TIMESTAMP()
+        )
+    ),
+    LAST_TRANSACTION_DATE = CURRENT_TIMESTAMP()
+WHERE ACCOUNTNUMBER = :accountNumber;
+```
+
+The success response is assembled from the flow variables:
+
+```dataweave
+%dw 2.0
+output application/json
+---
+{
+    status: "Success",
+    statusCode: 200,
+    message: "Amount debited successfully for Account Number - " ++
+        (vars.accountNumber as String),
+    data: {
+        transactionId: vars.transactionId,
+        currency: "INR",
+        type: "Withdraw",
+        amount: vars.amount,
+        balance: vars.leftBalance.balance,
+        withdrawTime: now()
+    }
+}
+```
+
+#### D. Money transfer — source account and beneficiary resolution
+
+**File:** `postMethodFlowImplimentations/post-money-transfer.xml`
+
+The flow first requires an active sender account, then resolves the beneficiary ID:
+
+```sql
+SELECT ACCOUNTNUMBER, BALANCE
+FROM BANK_CUSTOMER_DATA
+WHERE ACCOUNTNUMBER = :ACCOUNTNUMBER
+AND STATUS = 'ACTIVE';
+```
+
+```sql
+SELECT BENEFICIARYACCOUNT, BENEFICIARYNAME, BANKNAME
+FROM BENEFICIARY_DETAILS
+WHERE BENEFICIARYID = :BENEFICIARYID
+AND STATUS = 'ACTIVE';
+```
+
+The XML then performs the debit/credit and transaction persistence steps using Snowflake processors. The first failure routes include explicit DataWeave responses such as `Sender account not found.` and `Beneficiary not found.` This is application-side data orchestration; it is not a call to a live interbank settlement network.
+
+#### E. UPI — UPI ID lookup and daily total query
+
+**File:** `postMethodFlowImplimentations/post-payment-by-upi.xml`
+
+The sender is selected by account number and the receiver is resolved using the UPI ID:
+
+```sql
+SELECT ACCOUNTNUMBER, FULLNAME, EMAIL, MOBILENUMBER, BALANCE, STATUS
+FROM BANK_CUSTOMER_DATA
+WHERE ACCOUNTNUMBER = :ACCOUNTNUMBER;
+```
+
+```sql
+SELECT ACCOUNTNUMBER, FULLNAME, MOBILENUMBER, STATUS, IFSC_CODE
+FROM BANK_CUSTOMER_DATA
+WHERE UPIID = :UPIID;
+```
+
+The daily amount already transferred by the sender is calculated from `MONEY_TRANSFER_DETAILS`:
+
+```sql
+SELECT COALESCE(SUM(AMOUNT),0) AS TOTAL_AMOUNT
+FROM MONEY_TRANSFER_DETAILS
+WHERE FROMACCOUNT = :ACCOUNTNUMBER
+AND DATE(TRANSACTIONDATE) = CURRENT_DATE();
+```
+
+The flow stores values such as `sourceBalance`, `beneficiaryStatus` and `dailyTransferred` in variables, then routes invalid amount, missing accounts and other validation outcomes through Choice processors. The daily-total query is the data used by the applicable daily-limit check.
+
+#### F. IMPS, NEFT and RTGS — channel-specific validation
+
+**Files:** `post-payments-by-imps.xml`, `post-payments-by-neft.xml`, `post-payments-by-rtgs.xml`
+
+These channel flows use Snowflake selects to find the source and beneficiary accounts, then update the source balance. The IMPS and NEFT implementations include source/beneficiary-not-found response branches. RTGS additionally contains a minimum-amount validation response:
+
+```dataweave
+%dw 2.0
+output application/java
+---
+{
+    status: "FAILED",
+    message: "Minimum RTGS transfer amount is ₹2,00,000."
+}
+```
+
+Each channel has its own XML file and processor sequence. These endpoints demonstrate the channel-specific application logic and persistence, not connectivity to the real IMPS, NEFT or RTGS network.
+
+#### G. Card creation — active-card duplicate check and masked retrieval
+
+**File:** `postMethodFlowImplimentations/post-cards-creation.xml`
+
+The flow retrieves the customer, checks for an existing active card of the requested type, and only proceeds to card generation/insertion when the count is zero:
+
+```sql
+SELECT COUNT(*) AS CARD_COUNT
+FROM CARDS
+WHERE ACCOUNTNUMBER = :accountNumber
+  AND CARD_TYPE = :cardType
+  AND STATUS = 'ACTIVE';
+```
+
+The generated values are stored in variables such as `generateCardNumber`, `generateCVV` and `generateExpiryDate`, then inserted into `CARDS`. The retrieval flow deliberately masks the card number in its select:
+
+```sql
+SELECT CUSTOMER_ID, ACCOUNTNUMBER,
+       CONCAT('XXXXXXXXX', RIGHT(CARD_NUMBER, 3)) AS CARD_NUMBER,
+       CARD_TYPE, NETWORK, EXPIRY_DATE, STATUS, CREATED_DATE
+FROM CARDS
+WHERE ACCOUNTNUMBER = :accountNumber;
+```
+
+The card flow uses `scatter-gather` for its email and WhatsApp notification routes. The notification routes have local Try/error handling that records notification status. The card number/CVV generation is demonstration logic and must not be used for real card issuance.
+
+#### H. Fixed deposits — account validation, maturity date and debit
+
+**File:** `postMethodFlowImplimentations/post-fixed-deposit.xml`
+
+The flow selects an active account and its balance, calculates a maturity date in Snowflake, and debits the deposit amount from the account:
+
+```sql
+SELECT ACCOUNTNUMBER, BALANCE
+FROM BANK_CUSTOMER_DATA
+WHERE ACCOUNTNUMBER = :ACCOUNTNUMBER
+AND STATUS = 'ACTIVE';
+```
+
+```sql
+SELECT DATEADD(MONTH, :TENUREMONTHS, CURRENT_DATE()) AS MATURITYDATE;
+```
+
+```sql
+UPDATE BANK_CUSTOMER_DATA
+SET BALANCE = BALANCE - :AMOUNT
+WHERE ACCOUNTNUMBER = :ACCOUNTNUMBER;
+```
+
+The remaining processors calculate/store deposit values and prepare the fixed-deposit response. The retrieval flow reads `FIXED_DEPOSIT_DETAILS` ordered by creation date and maps each row into fields such as deposit ID, amount, tenure, interest rate, maturity amount and status.
+
+#### I. Loan creation — customer financial data and duplicate application lookup
+
+**File:** `postMethodFlowImplimentations/post-loan-creation.xml`
+
+The flow reads the account's balance, monthly salary and annual income before applying the salary/eligibility and EMI calculations in DataWeave. It also checks for an existing application of the same loan type in an active processing state:
+
+```sql
+SELECT ACCOUNTNUMBER, BALANCE, MONTHLYSALARY, ANNUALINCOME
+FROM MYDATABASE.PUBLIC.BANK_CUSTOMER_DATA
+WHERE ACCOUNTNUMBER = :ACCOUNTNUMBER;
+```
+
+```sql
+SELECT APPLICATIONID
+FROM LOAN
+WHERE ACCOUNTNUMBER = :ACCOUNTNUMBER
+  AND LOANTYPE = :LOANTYPE
+  AND STATUS IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED');
+```
+
+The flow has explicit outcomes for missing salary information and salary below its configured threshold. Loan eligibility and EMI calculations are project logic, not a regulated credit decision.
+
+#### J. Recurring deposit — installment record creation
+
+**File:** `postMethodFlowImplimentations/post-recuring-deposit.xml`
+
+The flow selects customer/contact/balance information, calculates deposit dates and maturity values, and inserts the recurring-deposit record. The insert includes the installment tracking fields `INSTALLMENTSPAID`, `TOTALINSTALLMENTS` and `NEXTINSTALLMENTDATE` in addition to the deposit amount, tenure, rate and maturity details. The resulting payload includes the generated `rdId`, `depositId` and `transactionId`. Email and WhatsApp are handled as notification branches.
+
+#### K. Salary credit — duplicate month check and pending record
+
+**File:** `postMethodFlowImplimentations/post-salary.xml`
+
+Before inserting a salary record, the flow checks whether a salary has already been recorded for the same account and calendar month:
+
+```sql
+SELECT SALARYID
+FROM SALARY_DETAILS
+WHERE ACCOUNTNUMBER = :ACCOUNTNUMBER
+  AND DATE_TRUNC('MONTH', SALARYDATE) =
+      DATE_TRUNC('MONTH', TO_DATE(:SALARYDATE, 'YYYY-MM-DD'))
+LIMIT 1;
+```
+
+For a new request, the flow inserts a salary record with an initial `PENDING` status and a generated transaction ID:
+
+```sql
+INSERT INTO SALARY_DETAILS
+(SALARYID, ACCOUNTNUMBER, EMPLOYERNAME, MONTHLYSALARY,
+ SALARYDATE, STATUS, TRANSACTIONID, REMARKS, CREATEDDATE)
+VALUES
+(:SALARYID, :ACCOUNTNUMBER, :EMPLOYERNAME, :MONTHLYSALARY,
+ :SALARYDATE, 'PENDING', :TRANSACTIONID, :REMARKS, CURRENT_TIMESTAMP());
+```
+
+The subsequent processors update the salary/account processing state, prepare the response and run the configured notification routes. A duplicate in the same month returns the flow's `SALARY_ALREADY_CREDITED` failure response.
+
+#### L. OTP generate and verify — expiry stored in Snowflake
+
+**Files:** `post-otp-generate.xml`, `post-otp-verify.xml`
+
+OTP generation first looks up the customer by mobile number, then stores the generated OTP with a five-minute expiry:
+
+```sql
+INSERT INTO OTP_DETAILS
+(OTPID, MOBILENUMBER, EMAIL, OTP, PURPOSE, STATUS, CREATEDDATE, EXPIRESAT)
+VALUES
+(:OTPID, :MOBILENUMBER, :EMAIL, :OTP, :PURPOSE, 'PENDING',
+ CONVERT_TIMEZONE('UTC','Asia/Kolkata',CURRENT_TIMESTAMP()),
+ DATEADD(MINUTE, 5,
+   CONVERT_TIMEZONE('UTC','Asia/Kolkata',CURRENT_TIMESTAMP())));
+```
+
+Verification selects the latest matching OTP and calculates an expiry flag using the current Asia/Kolkata time. A valid pending OTP is marked verified only when it is still within its expiry window:
+
+```sql
+UPDATE OTP_DETAILS
+SET STATUS = 'VERIFIED'
+WHERE OTP = :OTP
+  AND MOBILENUMBER = :MOBILENUMBER
+  AND STATUS = 'PENDING'
+  AND EXPIRESAT >
+      CONVERT_TIMEZONE('UTC','Asia/Kolkata',CURRENT_TIMESTAMP());
+```
+
+The flow also distinguishes missing records, already-verified OTPs and expired OTPs. Notification outcomes are included in the generate/verify response paths where configured.
+
+#### M. Transaction history — flatten Snowflake transaction arrays
+
+**File:** `getMethodImplimentations/get-transactions-by-accountnumber.xml`
+
+The account's `TRANSACTIONS` array is expanded into one row per transaction with Snowflake `LATERAL FLATTEN`:
+
+```sql
+SELECT c.ACCOUNTNUMBER AS ACCOUNTNUMBER,
+       t.value['transactionType']::STRING AS TRANSACTIONTYPE,
+       t.value['amount']::NUMBER AS AMOUNT,
+       t.value['balanceAfterTransaction']::NUMBER AS BALANCE,
+       t.value['timestamp']::STRING AS TIMESTAMP
+FROM MYDATABASE.PUBLIC.BANK_CUSTOMER_DATA c,
+     LATERAL FLATTEN(INPUT => c.TRANSACTIONS) t
+WHERE c.ACCOUNTNUMBER = :accountNumber;
+```
+
+The flow first checks the account, runs the transaction query, and maps the result to the API response. This is how deposits/withdrawals stored in the account transaction array are exposed as transaction-history rows.
+
+#### N. WhatsApp assistance — route a customer message to account data
+
+**File:** `postMethodFlowImplimentations/post-whatsapp-assistance.xml`
+
+The flow starts by looking up the customer using the supplied mobile number. For mini-statement-style data it joins the customer account to the transaction array using `LATERAL FLATTEN`, extracting transaction type, amount, balance-after-transaction and timestamp. A Choice routes the message to the supported assistance response, and the configured HTTP Request connector sends the reply to the WhatsApp provider.
+
+#### O. Retrieval flows — SQL selection followed by DataWeave mapping
+
+The GET flows follow a consistent processor pattern: capture path/query values into variables → `snowflake:select` with named bind parameters → `choice` for empty/non-empty results → `ee:transform` to map database column names to API JSON fields.
+
+Examples from the current XML:
+
+| GET flow | SQL operation / mapping behavior |
+|---|---|
+| `get-accounts-by-accountNumber.xml` | Selects `BANK_CUSTOMER_DATA` using `:account`; returns account details or the account-not-found response. |
+| `get-cards-by-accountnumber.xml` | Selects card fields with a masked card-number expression; maps each row into the card response. |
+| `get-loans-by-accountnumber.xml` | Selects loan applications by account number ordered by `CREATEDDATE DESC`; maps each row to a loan object. |
+| `get-loans-by-applicationId.xml` | Selects one loan application by `APPLICATIONID`; returns the loan object or no-record response. |
+| `get-fixeddeposit-by-accountNumber.xml` | Selects fixed deposits by account number ordered by creation date; maps deposit and maturity fields. |
+| `get-recuring-deposits-by-accountnumber.xml` | Checks the account/customer first, then selects recurring deposits by account number. |
+| `get-salary-deatiles-by-accountnumber.xml` | Filters salary rows by account and requested year/month, then maps the salary fields. |
+| `get-salary-by-salaryid.xml` | Selects a salary row by `SALARYID` and returns the mapped salary details. |
+| `get-beneficiries-by-accountnumber.xml` / `get-beneficiries-by-beneficiryId.xml` | Reads beneficiary records by owner account or beneficiary ID and routes empty results to not-found responses. |
+| `get-moneytransfer-by-accountnumber.xml` | Reads transfer history for the requested account and maps the returned transfer records. |
+
+#### P. Shared error handler — API errors become JSON responses
+
+**File:** `global/globalError-handling.xml`
+
+The shared error handler uses Choice/On Error handling to set an HTTP status and DataWeave response. Representative response bodies in the XML include:
+
+```dataweave
+%dw 2.0
+output application/json
+---
+{ message: "Bad request" }
+```
+
+```dataweave
+%dw 2.0
+output application/json
+---
+{ message: "Resource not found" }
+```
+
+The actual handler also contains mappings for the APIkit error types declared in the XML. This makes the API response shape more predictable when routing or request validation fails.
+
+**Reading the examples correctly:** the SQL snippets above are parameterized excerpts from the current project XML. The colon-prefixed values (for example, `:accountNumber`) are supplied by each processor's Snowflake input-parameter map; they are not string concatenation. For a complete runnable definition, inspect the named XML file for the full SQL, parameter map, Choice conditions, processor order and error scopes.
+
 ---
 
 ## 🧭 Architecture at a glance
