@@ -1,0 +1,264 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:email="http://www.mulesoft.org/schema/mule/email" xmlns:snowflake="http://www.mulesoft.org/schema/mule/snowflake"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd
+http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	
+	<flow name="post:\cards:application\json:universal-banking-all-services-sapi-config">
+		<logger level="INFO" doc:name="Start cards flow" doc:id="286111b7-ed50-41dc-8d3d-80297a29bf06" message="==========Start cards flow==========" />
+		<set-variable value="#[payload.network]" doc:name="network" doc:id="7fdd50a8-02f7-42c7-b6a6-5e53ea44704b" variableName="network" />
+		<set-variable value="#[payload.cardType]" doc:name="cardType" doc:id="f51054ae-b4f0-48e7-842c-f2480e7d6f56" variableName="cardType" />
+		<snowflake:select doc:name="retrive customers data by accountNumber" doc:id="14517fc4-198f-4933-b4c9-c2df273e054d" config-ref="Snowflake_Config">
+			<snowflake:sql ><![CDATA[SELECT ACCOUNTNUMBER, CUSTOMER_ID
+FROM bank_customer_data
+WHERE ACCOUNTNUMBER = :accountNumber]]></snowflake:sql>
+			<snowflake:input-parameters ><![CDATA[#[{
+	"accountNumber": payload.accountNumber
+}]]]></snowflake:input-parameters>
+		</snowflake:select>
+		<set-variable value="#[payload.CUSTOMER_ID[0]]" doc:name="customer_Id" doc:id="d4b79f3d-f9ad-43c9-b1f7-dc0f7f0d8d1b" variableName="customer_Id" />
+		<set-variable value="#[payload.ACCOUNTNUMBER[0]]" doc:name="accountNumber" doc:id="0e80c232-a367-4f5d-9f59-49023e1ec1e7" variableName="accountNumber"/>
+		<logger level="INFO" doc:name="Before validation choice router" doc:id="feb5283b-d3e5-4c6c-8a86-d5b54cb8a3ba" message="==============Before validation choice router==============="/>
+		<choice doc:name="Choice" doc:id="7c6a5b84-2f13-4e5c-b423-50835ef132af" >
+			<when expression="#[sizeOf(payload) &gt; 0]" >
+				<logger level="INFO" doc:name="Customer Validated" doc:id="79f02d3e-f754-4a87-bc5e-aa1afbc7d0e3" message="Customer Validated" />
+			</when>
+			<otherwise >
+				<raise-error doc:name="Raise error" doc:id="0965382a-bf9d-4e45-a1dc-0a432e44b13f" type="ACCOUNT:CUSTOMER_NOT_FOUND" description="Customer does not exist" />
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="After validation choice router" doc:id="6dbaa4a2-f549-47c4-ac50-052cf32cdba2" message="=====After validation choice router======Before card data verification database======"/>
+		<snowflake:select doc:name="verify card detailes in database to prevent duplicate entries in database" doc:id="14cf5569-c302-43a6-acb6-74543d4eb33a" config-ref="Snowflake_Config">
+			<snowflake:sql ><![CDATA[SELECT COUNT(*) AS CARD_COUNT
+FROM CARDS
+WHERE ACCOUNTNUMBER = :accountNumber
+  AND CARD_TYPE = :cardType
+  AND STATUS = 'ACTIVE';]]></snowflake:sql>
+			<snowflake:input-parameters ><![CDATA[#[{
+	"accountNumber": payload.ACCOUNTNUMBER[0],
+	"cardType": vars.cardType
+}]]]></snowflake:input-parameters>
+		</snowflake:select>
+		<logger level="INFO" doc:name="After verify card data in the database" doc:id="2962fae8-448d-4011-8c7f-076e0600a136" message="==========After verify card data in the database============="/>
+		<choice doc:name="Choice" doc:id="2a82409f-e10f-444c-87a5-093e3cfc3f73">
+			<when expression="#[payload[0].CARD_COUNT &gt; 0]">
+				<ee:transform doc:name="Card deteails aready exist in database" doc:id="53f168ab-6497-475c-9413-ca2220ade759">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"status": "FAILED",
+	"message": "An active card of this type already exists for this account.",
+	customerinfo: {
+		data: {
+			customer_id: vars.customer_Id,
+			accountNumber: vars.accountNumber,
+			cardType: vars.cardType,
+			network: vars.network
+		}
+	}
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<logger level="INFO" doc:name="Card detailes already exist in data base" doc:id="301c27c3-9925-463b-92f1-3b517d95c814" message="========Card detailes already exist in data base for this accountNumber============"/>
+			</when>
+			<otherwise >
+				<set-variable value='#[((100000000000 + (random() * 900000000000)) as Number) as String {format: "0"}]' doc:name="generateCardNumber" doc:id="16e996d0-9ccc-4be8-b37f-8dcb3b003320" variableName="generateCardNumber" />
+				<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;floor(100 + (random() * 900)) as String]" doc:name="generateCVV" doc:id="7e2cdea1-0744-43e9-92e9-0f0dcfbf899d" variableName="generateCVV" />
+				<set-variable value="#[(now() + |P5Y|) as String {format: 'MM/yy'}]" doc:name="generateExpiryDate" doc:id="fa7eb8f1-0c6d-4c45-b23d-6934960d4a01" variableName="generateExpiryDate" />
+				<snowflake:insert doc:name="insert new customer credit or debit cards generated data into the cards database" doc:id="b9b2ad04-9938-4ac5-a950-ced42165f76b" config-ref="Snowflake_Config" >
+					<snowflake:sql ><![CDATA[INSERT INTO CARDS
+(
+    CUSTOMER_ID,
+    ACCOUNTNUMBER,
+    CARD_NUMBER,
+    CARD_TYPE,
+    NETWORK,
+    CVV,
+    EXPIRY_DATE,
+    STATUS,
+    CREATED_DATE
+)
+VALUES
+(
+    :customerId,
+    :accountNumber,
+    :cardNumber,
+    :cardType,
+    :network,
+    :cvv,
+    :expiryDate,
+    'ACTIVE',
+    CURRENT_TIMESTAMP()
+);]]></snowflake:sql>
+					<snowflake:input-parameters ><![CDATA[#[%dw 2.0
+output application/java
+---
+{
+	expiryDate: vars.generateExpiryDate,
+	cvv: vars.generateCVV,
+	customerId: vars.customer_Id,
+	accountNumber: vars.accountNumber,
+	cardNumber: vars.generateCardNumber,
+	network: vars.network,
+	cardType: vars.cardType
+}]]]></snowflake:input-parameters>
+				</snowflake:insert>
+				<logger level="INFO" doc:name="After successfully inserted the new customer debit/ credit card detailes" doc:id="0b3a550d-0de9-4791-9b0d-03b7f712cbb1" message="===========After successfully inserted the new customer debit/ credit card detailes==========="/>
+				<snowflake:select doc:name="retrive customer deatiles by accountNumber" doc:id="2debf760-cb4a-4309-8b31-76f1d822312b" config-ref="Snowflake_Config" >
+					<snowflake:sql ><![CDATA[SELECT
+ACCOUNTNUMBER,
+CUSTOMER_ID,
+FULLNAME,
+EMAIL,
+MOBILENUMBER
+FROM bank_customer_data
+WHERE ACCOUNTNUMBER = :accountNumber]]></snowflake:sql>
+					<snowflake:input-parameters ><![CDATA[#[{
+	"accountNumber": vars.accountNumber
+}]]]></snowflake:input-parameters>
+				</snowflake:select>
+				<set-variable value="#[payload[0].FULLNAME as String]" doc:name="customerName" doc:id="59b7db3b-dccc-47d1-896e-b870bb3262bb" variableName="customerName"/>
+				<set-variable value="#[payload[0].EMAIL]" doc:name="email" doc:id="3dd1c92f-b2bc-458d-80c1-be29a63b33a1" variableName="email" />
+				<set-variable value="#[payload[0].MOBILENUMBER]" doc:name="mobile" doc:id="942b5d87-4a1e-4be6-9c89-99624dd2e779" variableName="mobile"/>
+				<scatter-gather doc:name="Scatter-Gather" doc:id="0c4ea269-e4a9-4f63-bdfe-b21872f1c65d">
+					<route>
+						<logger level="INFO" doc:name="Before otp email sending to user" doc:id="46d0883f-a9f5-41e8-a8d8-38a5ddfaba01" message="======Before email sending to user========" />
+						<set-variable value="#[%dw 2.0&#10;output text/plain&#10;---&#10;&quot;&lt;!DOCTYPE html&gt;&#10;&lt;html&gt;&#10;&lt;head&gt;&#10;&lt;meta charset=\&quot;UTF-8\&quot;&gt;&#10;&lt;meta name=\&quot;viewport\&quot; content=\&quot;width=device-width, initial-scale=1.0\&quot;&gt;&#10;&lt;title&gt;Real Bank&lt;/title&gt;&#10;&#10;&lt;style&gt;&#10;&#10;body{&#10;margin:0;&#10;padding:0;&#10;background:#eef2f7;&#10;font-family:'Segoe UI',Arial,sans-serif;&#10;}&#10;&#10;.wrapper{&#10;width:100%;&#10;padding:40px 0;&#10;}&#10;&#10;.card{&#10;width:650px;&#10;margin:auto;&#10;background:#ffffff;&#10;border-radius:18px;&#10;overflow:hidden;&#10;box-shadow:0 8px 30px rgba(0,0,0,.12);&#10;}&#10;&#10;.header{&#10;background:linear-gradient(135deg,#0f4c81,#2563eb);&#10;padding:35px;&#10;text-align:center;&#10;color:white;&#10;}&#10;&#10;.logo{&#10;font-size:32px;&#10;font-weight:bold;&#10;letter-spacing:1px;&#10;}&#10;&#10;.subtitle{&#10;margin-top:8px;&#10;font-size:15px;&#10;opacity:.9;&#10;}&#10;&#10;.content{&#10;padding:40px;&#10;color:#333333;&#10;}&#10;&#10;.success{&#10;background:#e8f8ef;&#10;border-left:5px solid #16a34a;&#10;padding:18px;&#10;border-radius:8px;&#10;margin-bottom:25px;&#10;font-size:17px;&#10;}&#10;&#10;table{&#10;width:100%;&#10;border-collapse:collapse;&#10;margin-top:20px;&#10;}&#10;&#10;td{&#10;padding:14px;&#10;border-bottom:1px solid #ececec;&#10;font-size:15px;&#10;}&#10;&#10;.label{&#10;font-weight:bold;&#10;color:#555555;&#10;width:40%;&#10;}&#10;&#10;.value{&#10;color:#111111;&#10;}&#10;&#10;.note{&#10;margin-top:30px;&#10;padding:20px;&#10;background:#fff8e6;&#10;border-left:5px solid #f59e0b;&#10;border-radius:8px;&#10;font-size:14px;&#10;line-height:24px;&#10;}&#10;&#10;.button{&#10;margin-top:35px;&#10;text-align:center;&#10;}&#10;&#10;.button a{&#10;background:#2563eb;&#10;color:#ffffff;&#10;padding:14px 30px;&#10;text-decoration:none;&#10;border-radius:8px;&#10;font-weight:bold;&#10;display:inline-block;&#10;}&#10;&#10;.footer{&#10;background:#f7f9fc;&#10;padding:30px;&#10;text-align:center;&#10;font-size:13px;&#10;color:#666666;&#10;line-height:24px;&#10;}&#10;&#10;.social{&#10;margin-top:15px;&#10;font-size:22px;&#10;}&#10;&#10;&lt;/style&gt;&#10;&#10;&lt;/head&gt;&#10;&#10;&lt;body&gt;&#10;&#10;&lt;div class=\&quot;wrapper\&quot;&gt;&#10;&#10;&lt;div class=\&quot;card\&quot;&gt;&#10;&#10;&lt;div class=\&quot;header\&quot;&gt;&#10;&lt;div class=\&quot;logo\&quot;&gt;🏦 REAL BANK&lt;/div&gt;&#10;&lt;div class=\&quot;subtitle\&quot;&gt;Your Trusted Banking Partner&lt;/div&gt;&#10;&lt;/div&gt;&#10;&#10;&lt;div class=\&quot;content\&quot;&gt;&#10;&#10;&lt;h2&gt;Hello, &quot; ++ ((vars.customerName default &quot;Customer&quot;) as String) ++ &quot; 👋&lt;/h2&gt;&#10;&#10;&lt;div class=\&quot;success\&quot;&gt;&#10;&lt;b&gt;Congratulations!&lt;/b&gt;&lt;br&gt;&lt;br&gt;&#10;Your card application has been approved successfully.&#10;&lt;/div&gt;&#10;&#10;&lt;table&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td class=\&quot;label\&quot;&gt;Customer ID&lt;/td&gt;&#10;&lt;td class=\&quot;value\&quot;&gt;&quot; ++ ((vars.customer_Id default &quot;&quot;) as String) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td class=\&quot;label\&quot;&gt;Account Number&lt;/td&gt;&#10;&lt;td class=\&quot;value\&quot;&gt;&quot; ++ ((vars.accountNumber default &quot;&quot;) as String) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td class=\&quot;label\&quot;&gt;Card Type&lt;/td&gt;&#10;&lt;td class=\&quot;value\&quot;&gt;&quot; ++ ((vars.cardType default &quot;&quot;) as String) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td class=\&quot;label\&quot;&gt;Network&lt;/td&gt;&#10;&lt;td class=\&quot;value\&quot;&gt;&quot; ++ ((vars.network default &quot;&quot;) as String) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td class=\&quot;label\&quot;&gt;Card Number&lt;/td&gt;&#10;&lt;td class=\&quot;value\&quot;&gt;********&quot; ++ ((((vars.generateCardNumber default &quot;&quot;) as String)[-4 to -1]) default &quot;&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;/table&gt;&#10;&#10;&lt;div class=\&quot;note\&quot;&gt;&#10;&#10;&lt;b&gt;Important Information&lt;/b&gt;&#10;&#10;&lt;ul&gt;&#10;&#10;&lt;li&gt;Your physical card will be delivered within &lt;b&gt;5-7 working days&lt;/b&gt;.&lt;/li&gt;&#10;&#10;&lt;li&gt;Activate your card after receiving it.&lt;/li&gt;&#10;&#10;&lt;li&gt;Keep your PIN, OTP and CVV confidential.&lt;/li&gt;&#10;&#10;&lt;li&gt;Never share your banking credentials with anyone.&lt;/li&gt;&#10;&#10;&lt;/ul&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class=\&quot;button\&quot;&gt;&#10;&#10;&lt;a href=\&quot;https://www.realbank.com\&quot;&gt;&#10;Visit Internet Banking&#10;&lt;/a&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class=\&quot;footer\&quot;&gt;&#10;&#10;&lt;b&gt;Real Bank&lt;/b&gt;&lt;br&gt;&#10;&#10;Customer Care : 1800-123-4567&lt;br&gt;&#10;&#10;Email : support@realbank.com&lt;br&gt;&#10;&#10;Website : www.realbank.com&#10;&#10;&lt;div class=\&quot;social\&quot;&gt;&#10;💳 🏦 📱&#10;&lt;/div&gt;&#10;&#10;&lt;br&gt;&#10;&#10;© 2026 Real Bank. All Rights Reserved.&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/body&gt;&#10;&#10;&lt;/html&gt;&quot;]" doc:name="emailbody" doc:id="20004958-8102-4de5-9980-2041d0f8cda8" variableName="emailbody" />
+						<parse-template doc:name="Parse Template" doc:id="a1d161e9-2fd2-4df3-b602-7f769c3b154a">
+							<content>&lt;html&gt;
+&lt;head&gt;
+    &lt;style&gt;
+        body {
+            text-align: center;
+        }
+
+        table {
+            margin: 0 auto;
+            height: 20vh;
+            width: 40vh;
+        }
+
+        h1 {
+            color: green;
+        }
+        h6 {
+            color: red;
+        }
+    &lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+    &lt;h3&gt;#[vars.emailbody]&lt;/h3&gt;
+    
+&lt;/body&gt;
+&lt;/html&gt;
+</content>
+						</parse-template>
+						<try doc:name="Try" doc:id="7de423d5-848a-4c17-be17-9a1e9e1e5710">
+							<email:send doc:name="Bank  credit/debit Card detailes sent to the user" doc:id="f7d667a1-8b61-4685-91db-6ab3720e65c9" config-ref="Email_SMTP" fromAddress="narsingbeesetti006@gmail.com" subject="#['Real Bank Card Application Successful&quot; - ' ++ vars.cardType]">
+								<email:to-addresses>
+									<email:to-address value="#[vars.email]" />
+									<email:to-address value="support.realbank@gmail.com" />
+								</email:to-addresses>
+								<email:body contentType="text/html" />
+							</email:send>
+							<set-variable value="SENT" doc:name="emailStatus" doc:id="774b24f4-cb88-4a8a-ae57-ffbe4ebe84b6" variableName="emailStatus" />
+							<set-variable value="null" doc:name="emailErrorNull" doc:id="fa0150bd-ced3-4b44-a090-093dca81680a" variableName="emailErrorNull" />
+							<error-handler>
+								<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="31d54904-7091-4628-b961-f79aa1547d09">
+									<set-variable value="FAILED" doc:name="emailStatus" doc:id="68868676-6c39-4f98-ba26-34c273cdf503" variableName="emailStatus" />
+									<set-variable value="#[error.description default 'Email notification failed']" doc:name="emailError" doc:id="8a939045-e7c7-4db6-bd3e-a4446b72a0f0" variableName="emailError" />
+								</on-error-continue>
+							</error-handler>
+						</try>
+					</route>
+					<route>
+						<logger level="INFO" doc:name="Before salary credit send to whatsapp to respective user" doc:id="26c19803-7b31-4e0d-a5c8-2b5283feb097" message="=========Before salary credit send to whatsapp to respective user========" />
+						<try doc:name="Try" doc:id="53a61459-026f-4921-a4a6-e2e8777bd660">
+							<logger level="INFO" doc:name="Logger" doc:id="68fb8c68-d602-409c-8a63-c00a1fe306b8" message="'Payload = #[write(payload,&quot;application/json&quot;)]'" />
+							<http:request method="POST" doc:name="Request send to whatsapp assistant" doc:id="c91fc68e-7685-4103-ae46-d7097fb648dc" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" sendCorrelationId="ALWAYS">
+								<http:body><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+    token: p("ultra.token"),
+    to: "91" ++ ((vars.mobile default "") as String),
+    body:
+        "🏦 Real Bank\n\n" ++
+        "Dear " ++ ((vars.customerName default "Customer") as String) ++ ",\n\n" ++
+        "Your card application has been approved successfully.\n\n" ++
+        "Card Type : " ++ ((vars.cardType default "") as String) ++ "\n" ++
+        "Network   : " ++ ((vars.network default "") as String) ++ "\n" ++
+        "Card No   : **** " ++ (((vars.generateCardNumber default "") as String)[-4 to -1] default "") ++ "\n\n" ++
+        "Your card will be delivered within 5-7 working days.\n\n" ++
+        "Thank you for banking with Real Bank. 😊"
+}]]]></http:body>
+								<http:query-params><![CDATA[#[output application/json
+---
+{
+	token : "s4gyjlv0audzesjd"
+}]]]></http:query-params>
+							</http:request>
+							<set-variable value="SENT" doc:name="whatsappStatus" doc:id="4474d369-b416-4083-a4e2-dcaf1286863e" variableName="whatsappStatus" />
+							<set-variable value="null" doc:name="whatsappError" doc:id="fbd31bef-25a5-4bb5-b815-23c47b95edd8" variableName="whatsappError" />
+							<error-handler>
+								<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="68ee3ba9-12e3-4c24-84c9-e7bd14647db5">
+									<set-variable value="FAILED" doc:name="whatsappStatus" doc:id="9ca22411-fa24-4cfd-ab59-18ef20afd77a" variableName="whatsappStatus" />
+									<set-variable value="#[error.description default 'WhatsApp notification failed']" doc:name="whatsappError" doc:id="fa0af6c9-6779-4f38-a215-eee20ded9520" variableName="whatsappError" />
+								</on-error-continue>
+							</error-handler>
+						</try>
+						<logger level="INFO" doc:name="UltraMsg Response" doc:id="27c40f37-a83e-4a44-bf7f-aea4b782ebb3" message="#[write(payload,'application/json')]" />
+					</route>
+				</scatter-gather>
+				<ee:transform doc:name="output" doc:id="d38890b7-4301-4c1d-955f-bdb82d511067">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    message: "Card Inserted Successfully",
+    email: {
+        status: "SUCCESS",
+        message: "Email notification sent successfully",
+        recipient: vars.email default ""
+    },
+    whatsapp: {
+        status: "SUCCESS",
+        message: "WhatsApp notification sent successfully",
+        recipient: "91" ++ ((vars.mobile default "") as String)
+    },
+    customerInfo: {
+        data: {
+            customer_id: vars.customer_Id,
+            accountNumber: vars.accountNumber,
+            cardType: vars.cardType,
+            network: vars.network,
+            cardNumber: "********" ++ (((vars.generateCardNumber default "") as String)[-4 to -1] default "")
+        }
+    }
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+			
+</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="End card created flow" doc:id="e060fec4-e194-4fcf-bbb7-97644d310d03" message="#[payload]"/>
+    </flow>
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	</mule>

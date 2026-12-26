@@ -1,0 +1,246 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:email="http://www.mulesoft.org/schema/mule/email"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:snowflake="http://www.mulesoft.org/schema/mule/snowflake" xmlns:validation="http://www.mulesoft.org/schema/mule/validation"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd">
+	
+	
+	<flow name="post:\auth\otp\generate:application\json:universal-banking-all-services-sapi-config">
+		<logger level="INFO" doc:name="Generate OTP Request" doc:id="fc745d07-9101-4546-80df-0c9cc54f5e7a" message='Generate OTP Request : #[payload]"'/>
+		<set-variable value="#[payload.mobileNumber]" doc:name="mobileNumber" doc:id="826b1889-35a6-4d5f-ad23-5af6cd179999" variableName="mobileNumber"/>
+		<set-variable value="#[payload.purpose]" doc:name="purpose" doc:id="1392e284-a902-41a3-867c-47d384edb9a4" variableName="purpose"/>
+		<validation:is-not-null doc:name="MobileNumber mandatory" doc:id="8beaed96-e49b-4738-b035-a5a0282ce751" config-ref="Validation_Config" value="#[vars.mobileNumber]" message='"Mobile Number is mandatory"'/>
+		<validation:is-not-null doc:name="purpose mandatory" doc:id="0dcf0ce2-c7dd-4f5a-b608-75b00bf5d1d9" config-ref="Validation_Config" value="#[vars.purpose]" message='"Purpose is mandatory"'/>
+		<snowflake:select doc:name="retrive customer data by mobileNumber" doc:id="1980f07f-a157-4ae6-af79-a1904e6df4b4" config-ref="Snowflake_Config">
+			<snowflake:sql ><![CDATA[SELECT
+ACCOUNTNUMBER,
+FULLNAME,
+MOBILENUMBER,
+Email
+FROM BANK_CUSTOMER_DATA
+WHERE MOBILENUMBER = :MOBILENUMBER;]]></snowflake:sql>
+			<snowflake:input-parameters ><![CDATA[#[{
+    MOBILENUMBER: vars.mobileNumber
+}]]]></snowflake:input-parameters>
+		</snowflake:select>
+		<set-variable value="#[payload.FULLNAME[0]]" doc:name="fullname" doc:id="21a42833-7414-4380-acda-b2832d1202cb" variableName="fullname"/>
+		<choice doc:name="Choice" doc:id="5ae07570-b824-4d8d-92de-4ccf55a23f78" >
+			<when expression="#[isEmpty(payload)]">
+				<set-variable value="404" doc:name="httpStatus" doc:id="20fe356a-3cec-4c74-bce5-3860a1ba11d0" variableName="httpStatus"/>
+				<ee:transform doc:name="invalid mobileNumber or customer not found" doc:id="025fe5c0-9247-4c70-a847-0a08028e8890" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "FAILED",
+    message: "Invalid mobile number. Customer not found.",
+    mobileNumber: vars.mobileNumber
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<logger level="INFO" doc:name="Invalida mobile Number or Customer not found log" doc:id="e293f51d-18e4-4bd7-8ec6-17335350b2dc" message='===========Invalid mobileNumber or Customer not found==========' />
+			</when>
+			<otherwise >
+				<set-variable value="#[payload[0]]" doc:name="customer" doc:id="9c3a271a-2e5a-4350-bc5d-ee0737c25c1d" variableName="customer"/>
+				<set-variable value="#[payload.EMAIL[0]]" doc:name="email" doc:id="daeb4fc2-354d-4800-beac-bc70dbb8fe21" variableName="email" />
+				<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;floor(100000 + (random() * 900000)) as String]" doc:name="otp" doc:id="2491fc91-c5dd-4be6-984c-3cfa8128aabe" variableName="otp"/>
+				<set-variable value="#['OTP' ++ now() as String {format:'yyyyMMddHHmmss'}]" doc:name="referenceId" doc:id="7e1038d6-ad79-47b2-9adb-03cabd43f76b" variableName="referenceId"/>
+				<snowflake:insert doc:name="Insert generated otp data" doc:id="48c5040a-d66f-4d48-8179-6b237ed9e4a2" config-ref="Snowflake_Config" >
+					<snowflake:sql ><![CDATA[INSERT INTO OTP_DETAILS
+(
+OTPID,
+MOBILENUMBER,
+EMAIL,
+OTP,
+PURPOSE,
+STATUS,
+CREATEDDATE,
+EXPIRESAT
+)
+VALUES
+(
+:OTPID,
+:MOBILENUMBER,
+:EMAIL,
+:OTP,
+:PURPOSE,
+'PENDING',
+CONVERT_TIMEZONE('UTC','Asia/Kolkata',CURRENT_TIMESTAMP()),
+DATEADD(
+    MINUTE,
+    5,
+    CONVERT_TIMEZONE('UTC','Asia/Kolkata',CURRENT_TIMESTAMP())
+)
+);]]></snowflake:sql>
+					<snowflake:input-parameters ><![CDATA[#[{
+    OTPID: vars.referenceId,
+    MOBILENUMBER: vars.mobileNumber,
+    OTP: vars.otp,
+    PURPOSE: vars.purpose,
+    EMAIL: vars.email
+}]]]></snowflake:input-parameters>
+				</snowflake:insert>
+				<scatter-gather doc:name="Scatter-Gather" doc:id="889cf273-c01b-4be1-a05f-265f8ca4b77c" >
+					<route >
+						<logger level="INFO" doc:name="Before otp email sending to user" doc:id="33fea875-b2f8-4a41-a682-04a142a8cc5a" message="======Before email sending to user========"/>
+						<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;"&lt;html&gt;&#10;&lt;head&gt;&#10;    &lt;meta charset=\"UTF-8\"&gt;&#10;    &lt;title&gt;Universal Banking OTP&lt;/title&gt;&#10;&lt;/head&gt;&#10;&lt;body&gt;&#10;    &lt;h2&gt;Universal Banking&lt;/h2&gt;&#10;&#10;    &lt;p&gt;Dear " ++ vars.fullname ++" ,&lt;/p&gt;&#10;&#10;    &lt;p&gt;&#10;        Your OTP for &lt;strong&gt;" ++ vars.purpose ++ "&lt;/strong&gt; is:&#10;    &lt;/p&gt;&#10;&#10;    &lt;h2&gt;" ++ vars.otp ++ "&lt;/h2&gt;&#10;&#10;    &lt;p&gt;&#10;        This OTP is valid for &lt;strong&gt;5 minutes&lt;/strong&gt;.&#10;    &lt;/p&gt;&#10;&#10;    &lt;p&gt;&#10;        Please do not share this OTP with anyone.&#10;    &lt;/p&gt;&#10;&#10;    &lt;p&gt;&#10;        Thank you,&lt;br&gt;&#10;        &lt;strong&gt;Universal Banking&lt;/strong&gt;&#10;    &lt;/p&gt;&#10;&lt;/body&gt;&#10;&lt;/html&gt;"]' doc:name="emailbody" doc:id="5551a609-1fc2-46ea-a9b3-2dd3999a6790" variableName="emailbody"/>
+						<parse-template doc:name="Parse Template" doc:id="e7027f59-ab64-444b-9bb4-46fe489d0f5a" >
+							<content >&lt;html&gt;
+&lt;head&gt;
+    &lt;style&gt;
+        body {
+            text-align: center;
+        }
+
+        table {
+            margin: 0 auto;
+            height: 20vh;
+            width: 40vh;
+        }
+
+        h1 {
+            color: green;
+        }
+        h6 {
+            color: red;
+        }
+    &lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+    &lt;h3&gt;#[vars.emailbody]&lt;/h3&gt;
+    
+&lt;/body&gt;
+&lt;/html&gt;
+</content>
+						</parse-template>
+						<try doc:name="Try" doc:id="05cb97ec-573c-4283-9ac2-5dec175a8f52" >
+							<email:send doc:name="otp email sent to the user" doc:id="730c33dc-22c2-4c55-8ca2-d608d6b07d6d" config-ref="Email_SMTP" fromAddress="narsingbeesetti006@gmail.com" subject="#['OTP for ' ++ vars.purpose]">
+							<email:to-addresses>
+								<email:to-address value="#[vars.email]" />
+								<email:to-address value="support.realbank@gmail.com" />
+							</email:to-addresses>
+							<email:body contentType="text/html" />
+						</email:send>
+							<set-variable value="SENT" doc:name="emailStatus" doc:id="898fc5ba-e581-45eb-a1b3-e19284c9d136" variableName="emailStatus"/>
+							<set-variable value="null" doc:name="emailErrorNull" doc:id="d60d0a22-2083-4805-80ed-0e7d35db3995" variableName="emailErrorNull"/>
+							<error-handler >
+								<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="555aa05c-7649-42cd-8acc-9878f4631d0d" >
+									<set-variable value="FAILED" doc:name="emailStatus" doc:id="d72f1a8e-7e9f-4e26-90b7-5a649720842c" variableName="emailStatus"/>
+									<set-variable value="#[error.description default 'Email notification failed']" doc:name="emailError" doc:id="a8bcc2c6-9fc7-4342-be6a-68a05b14957a" variableName="emailError"/>
+								</on-error-continue>
+							</error-handler>
+						</try>
+					</route>
+					<route >
+						<logger level="INFO" doc:name="Before otp send to whatsapp to respective user" doc:id="3ffdfd14-cc0d-4a3f-a000-f145eb83b034" message="=========Before otp send to whatsapp to respective user========"/>
+						<try doc:name="Try" doc:id="08ebca16-49ed-47bd-9113-e3382421f483" >
+							<http:request method="POST" doc:name="Request send to whatsapp assistant" doc:id="cac0a8b6-1179-448e-8611-128e84efe8ed" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" sendCorrelationId="ALWAYS">
+							<http:body><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+    token: p('ultramsg.token'),
+    to: vars.mobileNumber,
+    body:
+        "Dear " ++ vars.fullname ++",\n\n" ++
+        "Your OTP for " ++ vars.purpose ++
+        " is *" ++ vars.otp ++ "*.\n\n" ++
+        "This OTP is valid for 5 minutes. Please do not share it with anyone.\n\n" ++
+        "Thank you,\nUniversal Banking"
+}]]]></http:body>
+							<http:query-params><![CDATA[#[output application/json
+---
+{
+	token : "s4gyjlv0audzesjd"
+}]]]></http:query-params>
+						</http:request>
+							<set-variable value="SENT" doc:name="whatsappStatus" doc:id="f3110526-38a1-46e5-8ed5-ab2f9fac2705" variableName="whatsappStatus"/>
+							<set-variable value="null" doc:name="whatsappError" doc:id="2c32a170-4e10-496f-a3f9-83e362925b6c" variableName="whatsappError"/>
+							<error-handler >
+								<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="38c85c21-2612-447b-899d-29ae94042315" >
+									<set-variable value="FAILED" doc:name="whatsappStatus" doc:id="9c13be32-692c-40f7-9ec8-bbec53eba99e" variableName="whatsappStatus"/>
+									<set-variable value="#[error.description default 'WhatsApp notification failed']" doc:name="whatsappError" doc:id="4e5b37ce-8859-4522-ad75-1023c3431646" variableName="whatsappError"/>
+								</on-error-continue>
+							</error-handler>
+						</try>
+						<logger level="INFO" doc:name="UltraMsg Response" doc:id="4790daaa-cc31-491a-8ec0-a4bd30a92552" message="#[write(payload,'application/json')]" />
+					</route>
+				</scatter-gather>
+				<ee:transform doc:name="output" doc:id="ceda7c05-75c8-49d6-ac1b-237834584836" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "SUCCESS",
+    statusCode: 200,
+    message: "OTP generated successfully.",
+    timestamp: now(),
+
+    data: {
+        mobileNumber:
+            "******" ++
+            (vars.mobileNumber[-4 to -1]),
+
+        purpose:
+            vars.purpose default "OTP Verification",
+
+        expiresIn: "5 minutes",
+
+        otpStatus: "PENDING",
+
+        notifications: {
+
+            whatsapp: {
+                status: vars.whatsappStatus default "FAILED",
+                message:
+                    if ((vars.whatsappStatus default "FAILED") == "SENT")
+                        "OTP sent successfully via WhatsApp."
+                    else
+                        "OTP generated successfully, but WhatsApp notification could not be sent.",
+                error:
+                    vars.whatsappError default null
+            },
+
+            email: {
+                status: vars.emailStatus default "FAILED",
+                message:
+                    if ((vars.emailStatus default "FAILED") == "SENT")
+                        "OTP sent successfully via email."
+                    else
+                        "OTP generated successfully, but email notification could not be sent.",
+                error:
+                    vars.emailError default null
+            }
+        }
+    }
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<logger level="INFO" doc:name="otp generated" doc:id="4bc10324-df92-41a1-a503-4a2671625c03" message='"OTP Generated Successfully : #[payload]'/>
+			
+</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="OTP generated End flow" doc:id="62e1fb43-afee-4e2c-98f2-8e3a44e5c0d2" message="============OTP generated End flow========="/>
+    </flow>
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	</mule>

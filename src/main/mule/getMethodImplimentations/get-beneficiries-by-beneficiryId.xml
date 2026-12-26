@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:snowflake="http://www.mulesoft.org/schema/mule/snowflake"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd">
+	
+	<flow name="get:\beneficiaries\(beneficiaryId):universal-banking-all-services-sapi-config">
+		<logger level="INFO" doc:name=" Get Beneficiary By ID Started " doc:id="cd97b30c-ee91-4ed6-bd1e-4b303417297b" message='========== Get Beneficiary By ID Started ==========="'/>
+		<set-variable value="#[attributes.uriParams.beneficiaryId]" doc:name="beneficiaryId" doc:id="6044e320-de71-4f42-abb0-ef0afa43817c" variableName="beneficiaryId"/>
+		<snowflake:select doc:name="retrive customer baneficiries detailes by accountNumber" doc:id="2f748fad-295c-4124-8158-bad9ef5f8058" config-ref="Snowflake_Config">
+			<snowflake:sql ><![CDATA[SELECT
+    BENEFICIARYID,
+    ACCOUNTNUMBER,
+    BENEFICIARYNAME,
+    BENEFICIARYACCOUNT,
+    IFSCCODE,
+    BANKNAME,
+    NICKNAME,
+    STATUS,
+    CREATEDDATE
+FROM BENEFICIARY_DETAILS
+WHERE BENEFICIARYID = :BENEFICIARYID]]></snowflake:sql>
+			<snowflake:input-parameters ><![CDATA[#[{
+    BENEFICIARYID: vars.beneficiaryId
+}]]]></snowflake:input-parameters>
+		</snowflake:select>
+		<choice doc:name="Choice" doc:id="facd89d6-6af1-4ad8-98d3-741d7e183bfd">
+			<when expression="#[isEmpty(payload)]">
+				<ee:transform doc:name="beneficiary not found" doc:id="1134f11e-4d5e-4f4c-8924-c3004b818825" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "FAILED",
+    message: "Beneficiary not found."
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<ee:transform doc:name="output" doc:id="a989c001-e117-43dd-ad99-a56dcc5ce7e2" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    beneficiaryId: payload[0].BENEFICIARYID,
+    accountNumber: payload[0].ACCOUNTNUMBER,
+    beneficiaryName: payload[0].BENEFICIARYNAME,
+    beneficiaryAccount: payload[0].BENEFICIARYACCOUNT,
+    ifscCode: payload[0].IFSCCODE,
+    bankName: payload[0].BANKNAME,
+    nickname: payload[0].NICKNAME,
+    status: payload[0].STATUS,
+    createdDate: payload[0].CREATEDDATE
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<logger level="INFO" doc:name="Get Beneficiary By ID Completed " doc:id="4520b2c1-fd21-4790-ae34-173477377419" message="=========== Get Beneficiary By ID Completed ==========="/>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="End Get Beneficiary By ID Completed  flow" doc:id="5950a4f9-94a2-4e59-a914-a12dbd1fa5df" message="=============End Get Beneficiary By ID Completed  flow==========#[payload]"/>
+    </flow>
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	</mule>

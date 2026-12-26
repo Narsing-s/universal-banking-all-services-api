@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:sns="http://www.mulesoft.org/schema/mule/sns" xmlns:email="http://www.mulesoft.org/schema/mule/email" xmlns:validation="http://www.mulesoft.org/schema/mule/validation" xmlns:snowflake="http://www.mulesoft.org/schema/mule/snowflake" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd 
+http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd
+http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd
+http://www.mulesoft.org/schema/mule/sns http://www.mulesoft.org/schema/mule/sns/current/mule-sns.xsd">
+    <http:listener-config name="universal-banking-all-services-sapi-httpListenerConfig">
+        <http:listener-connection host="0.0.0.0" port="8081" />
+    </http:listener-config>
+    <apikit:config name="universal-banking-all-services-sapi-config" api="universal-banking-all-services-sapi.raml" outboundHeadersMapName="outboundHeaders" httpStatusVarName="httpStatus" />
+    <snowflake:snowflake-config name="Snowflake_Config" doc:name="Snowflake Config" doc:id="47d0c58f-3b26-45ef-9282-fc25f9508582" >
+		<snowflake:snowflake-connection accountName="${db.sf.name}" warehouse="${db.sf.warehouse}" database="${db.sf.database}" schema="${db.sf.schema}" user="${db.sf.user}" password="${db.sf.password}" role="${db.sf.role}" />
+	</snowflake:snowflake-config>
+	<validation:config name="Validation_Config" doc:name="Validation Config" doc:id="51159bcf-258f-4147-a462-efd891d88b52" />
+	<http:request-config name="HTTP_Request_configuration" doc:name="HTTP Request configuration" doc:id="d32c25a9-f786-45fa-8795-5436700a6ad4" >
+		<http:request-connection host="${http.requester.host}" />
+	</http:request-config>
+	<configuration-properties doc:name="Configuration properties" doc:id="384765bd-f3a5-49a9-b1ff-4e426b2fc27e" file="config_properties\local_properties.yaml" />
+	<email:smtp-config name="Email_SMTP" doc:name="Email SMTP" doc:id="b0db0ed8-78cb-47a1-bd12-4e105c890eb6" >
+		<email:smtp-connection host="${email.host}" port="${email.port}" user="${email.username}" password="${email.password}">
+			<email:properties >
+				<email:property key="mail.smtp.starttls.enable" value="true" />
+			</email:properties>
+		</email:smtp-connection>
+	</email:smtp-config>
+	<http:request-config name="HTTP_Request_configuration1" doc:name="HTTP Request configuration" doc:id="a7f945fa-9565-4457-87cb-709e816c9dd3" >
+		<http:request-connection host="api.twilio.com" />
+	</http:request-config>
+	<http:request-config name="HTTP_Request_configuration2" doc:name="HTTP Request configuration" doc:id="8a6bb662-5f44-421a-832f-b7813710f225" >
+		<http:request-connection host="api.twilio.com" />
+	</http:request-config>
+	<sns:config name="Amazon_SNS_configuration" doc:name="Amazon SNS configuration" doc:id="0632beb9-8fc7-4896-9d8a-938ea5c8d6ef" >
+		<sns:basic-connection accessKey="${aws.accessKeyId}" secretKey="${aws.secretAccessKey}" region="ap-southeast-2" />
+	</sns:config>
+
+    
+    
+
+</mule>

@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:snowflake="http://www.mulesoft.org/schema/mule/snowflake"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd">
+	
+	
+	<flow name="get:\loans\(applicationId):universal-banking-all-services-sapi-config">
+		<logger level="INFO" doc:name="start get retrive loan applications by loanapplication id flow" doc:id="12f5642c-b558-4190-9281-4a1357615664" message="============start get retrive loan applications by loanapplication id flow============"/>
+		<snowflake:select doc:name="retrive customer loan detailes by loan application id" doc:id="3e5efed8-7d6e-4109-94a8-07db4b408839" config-ref="Snowflake_Config">
+			<snowflake:sql ><![CDATA[SELECT
+    APPLICATIONID,
+    ACCOUNTNUMBER,
+    LOANTYPE,
+    LOANAMOUNT,
+    TENURE,
+    INTERESTRATE,
+    EMI,
+    STATUS,
+    CREATEDDATE
+FROM LOAN
+WHERE APPLICATIONID = :APPLICATIONID;]]></snowflake:sql>
+			<snowflake:input-parameters ><![CDATA[#[%dw 2.0
+output application/java
+---
+{
+    APPLICATIONID: attributes.uriParams.applicationId
+}]]]></snowflake:input-parameters>
+		</snowflake:select>
+		<choice doc:name="Choice" doc:id="857cfcd2-db3f-4634-a7bb-7182e060cce0" >
+			<when expression="#[isEmpty(payload)]" >
+				<ee:transform doc:name="failed output" doc:id="1880ef05-8977-4d73-918d-26dcac96c520" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"message": "No loan applications found for this account",
+	"applicationId": payload.APPLICATIONID[0] default ""
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<ee:transform doc:name="output" doc:id="80d5860a-2726-4ae5-9945-d3a0036de496" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: 200,
+    message: "Loan application retrieved successfully",
+    loan: {
+        applicationId: payload.APPLICATIONID[0],
+        accountNumber: payload.ACCOUNTNUMBER[0],
+        loanType: payload.LOANTYPE[0],
+        loanAmount: payload.LOANAMOUNT[0],
+        tenure: payload.TENURE[0],
+        interestRate: payload.INTERESTRATE[0],
+        emi: payload.EMI[0],
+        status: payload.STATUS[0],
+        appliedDate: payload.CREATEDDATE[0]
+    }
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="End get retrive loan applications by loanapplication id flow" doc:id="48ade182-f3c7-4be4-bdae-dbd625144449" message="===========End get retrive loan applications by loanapplication id flow===========#[payload]"/>
+    </flow>
+	
+	
+	
+	
+	</mule>

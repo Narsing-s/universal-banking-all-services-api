@@ -1,0 +1,386 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:snowflake="http://www.mulesoft.org/schema/mule/snowflake"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd">
+	
+	<flow name="post:\assistance\whatsapp:application\json:universal-banking-all-services-sapi-config">
+		<logger level="INFO" doc:name="Start Whatsapp Assistant Flow" doc:id="883f9d79-530d-45c6-b5f5-09c101d9180d" message="===============Start Whatsapp Assistant Flow=============" />
+		<set-variable value="#[(payload.mobileNumber default payload.data.from default '') as String]" doc:name="mobileNumber" doc:id="ef689d24-3784-4742-835b-bd796d858228" variableName="mobileNumber" />
+		<set-variable value="#[lower(trim(payload.message default payload.data.body default ''))]" doc:name="message" doc:id="d120adbf-1380-44ce-83bc-511fd6dd16be" variableName="message" />
+		<logger level="INFO" doc:name="Incoming Payload" doc:id="43030b0d-0e08-443a-b6f3-34efaa14c0f8" message="#[write(payload,'application/json')]" />
+		<snowflake:select doc:name="verify customer detsiles exist or not " doc:id="c86c4b47-bcc7-4d66-aebe-6d067a84a96b" config-ref="Snowflake_Config">
+			<snowflake:sql ><![CDATA[select * from bank_customer_data where mobileNumber = :mobileNumber]]></snowflake:sql>
+			<snowflake:input-parameters ><![CDATA[#[{
+	"mobileNumber": vars.mobileNumber
+}]]]></snowflake:input-parameters>
+		</snowflake:select>
+		<ee:transform doc:name="transform db array payload into json" doc:id="ddf87762-7901-4b91-bcdd-5f4a4eabbd28" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="After verify database" doc:id="9f17df1e-0f63-480d-843a-0b5a7b710626" message="#[payload]" />
+		<choice doc:name="Choice" doc:id="613ed196-6dcc-42f8-83fc-ecd4ab8f3620" >
+			<when expression='#[vars.message == "accountdetails"]' >
+				<logger level="INFO" doc:name="Inside choice route" doc:id="924f97af-bd71-45b4-a90a-bb345bb1a3d2" message="=============Inside choice router============" />
+				<choice doc:name="accountdetails" doc:id="16561ff5-295d-48dc-8bc0-d4ded287123d" >
+					<when expression="#[sizeOf(payload) == 0]" >
+						<ee:transform doc:name="account does not exist" doc:id="9af19ffa-ba3e-4994-9ded-440be827cf63" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"bank_account_detailes": {
+		"account_status": {
+			"status": "FAILED",
+			"statusCode": "404",
+			"message": "An account does not exists with the provided customer details. Please try with new details. If you are a new customer, please validate your information."	
+		}
+	}
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+						<logger level="INFO" doc:name="The customer account deatils does not  existed in Database" doc:id="996868f1-6b4c-47e4-9c71-e615764ba58d" message="----------------------------The customer account deatils does not  existed in Database--------------------------" />
+					</when>
+					<otherwise >
+						<snowflake:select doc:name="retrive account deatiles by mobilenumber" doc:id="04132190-9e58-4fc4-9eb0-fec8d7fd09e3" config-ref="Snowflake_Config">
+							<snowflake:sql><![CDATA[SELECT
+    FULLNAME,
+    ACCOUNTNUMBER,
+    STATUS,
+    BALANCE,
+    EMAIL,
+    BANKNAME,
+    ADDRESS,
+    AADHAARNUMBER,
+    CREATED_AT,
+    MOBILENUMBER
+FROM BANK_CUSTOMER_DATA
+WHERE MOBILENUMBER = :mobileNumber;]]></snowflake:sql>
+							<snowflake:input-parameters><![CDATA[#[{
+	"mobileNumber": vars.mobileNumber
+}]]]></snowflake:input-parameters>
+						</snowflake:select>
+						<ee:transform doc:name="mask fields" doc:id="f49ec83c-a9d2-467a-999f-db46c992811d" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+
+var customer = payload[0] default {}
+var acc = (customer.ACCOUNTNUMBER default "") as String
+var adhar = (customer.AADHAARNUMBER default "") as String
+
+---
+{
+    mobileNumber: customer.MOBILENUMBER default "",
+    customerName: customer.FULLNAME default "Customer",
+
+    accountNumber:
+        if(sizeOf(acc) >= 4)
+            "XXXXXX" ++ acc[-4 to -1]
+        else
+            "Not Available",
+
+    accountType: customer.STATUS default "N/A",
+
+    balance: customer.BALANCE default 0,
+
+    email: customer.EMAIL default "N/A",
+
+    bankName: customer.BANKNAME default "Real Bank",
+
+    address: customer.ADDRESS default "N/A",
+
+    aadhaarNumber:
+        if(sizeOf(adhar) >= 4)
+            "XXXXXXXX" ++ adhar[-4 to -1]
+        else
+            "Not Available",
+
+    createdAt: customer.CREATED_AT default ""
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+						<logger level="INFO" doc:name="payload" doc:id="47c0d41d-2140-44e0-a0fd-5f65510cf0b3" message="#[write(payload,'application/json')]" />
+						<http:request method="${http.requester.method}" doc:name="Request send to whatsapp assistant" doc:id="18c702ed-e751-485e-96a1-e4615a06af30" config-ref="HTTP_Request_configuration" path="${http.requester.path}" >
+							<http:body ><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+    token: p("ultramsg.token"),
+    to: "91" ++ vars.mobileNumber,
+    body:
+"🏦 Real Bank\n\n" ++
+"Dear " ++ payload.customerName ++ "\n\n" ++
+"🏦 Bank : " ++ payload.bankName ++ "\n" ++
+"👤 Customer : " ++ payload.customerName ++ "\n" ++
+"📱 Mobile : " ++ payload.mobileNumber ++ "\n" ++
+"💳 Account : " ++ payload.accountNumber ++ "\n" ++
+"📊 Status : " ++ payload.accountType ++ "\n" ++
+"💰 Balance : ₹" ++ (payload.balance as String) ++ "\n" ++
+"📧 Email : " ++ payload.email ++ "\n" ++
+"🏠 Address : " ++ payload.address ++ "\n" ++
+"🆔 Aadhaar : " ++ payload.adharNumber ++ "\n" ++
+"📅 Created : " ++ (payload.createdAt as String) ++ "\n\n" ++
+"Thank you for banking with Real Bank."
+}]]]></http:body>
+							<http:query-params ><![CDATA[#[output application/json
+---
+{
+	token : "s4gyjlv0audzesjd"
+}]]]></http:query-params>
+						</http:request>
+						<logger level="INFO" doc:name="UltraMsg Response" doc:id="c211266b-b516-4b41-8623-8895d31b6fe4" message="#[write(payload,'application/json')]" />
+					
+</otherwise>
+				</choice>
+			</when>
+			<when expression='#[vars.message == "ministatement"]' >
+				<logger level="INFO" doc:name="Inside choice route" doc:id="ce769884-7c2f-4a08-b1ba-4011403d1d12" message="====================Inside choice route============" />
+				<choice doc:name="ministatement" doc:id="9c332e3b-ca30-4b11-9fde-0f122c87479f" >
+					<when expression="#[sizeOf(payload) == 0]" >
+						<ee:transform doc:name="account does not exist" doc:id="74bd392c-f042-4ff2-b064-d55be154866a" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"bank_account_detailes": {
+		"account_status": {
+			"status": "FAILED",
+			"statusCode": "404",
+			"message": "An account does not exists with the provided customer details. Please try with new details. If you are a new customer, please validate your information."	
+		}
+	}
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+						<logger level="INFO" doc:name="The customer account deatils does not  existed in Database" doc:id="09be9b37-e213-4170-bcae-2e8a04c8a70f" message="----------------------------The customer account deatils does not  existed in Database--------------------------" />
+					</when>
+					<otherwise >
+						<snowflake:select doc:name="retrive transacctions data by mobilenumber" doc:id="6c578a78-df0d-4e9c-984c-90254df440a1" config-ref="Snowflake_Config">
+							<snowflake:sql><![CDATA[SELECT
+    c.FULLNAME,
+    c.MOBILENUMBER,
+    c.ACCOUNTNUMBER,
+    c.EMAIL,
+    c.STATUS,
+    c.BALANCE,
+    c.ADDRESS,
+    c.AADHAARNUMBER,
+    c.BANKNAME,
+    c.CREATED_AT,
+
+    t.value['transactionType']::STRING AS TRANSACTIONTYPE,
+    t.value['amount']::NUMBER AS AMOUNT,
+    t.value['balanceAfterTransaction']::NUMBER AS BALANCEAFTERTRANSACTION,
+    t.value['timestamp']::STRING AS TIMESTAMP
+
+FROM BANK_CUSTOMER_DATA c,
+LATERAL FLATTEN(input => c.TRANSACTIONS) t]]></snowflake:sql>
+						</snowflake:select>
+						<logger level="INFO" doc:name="payload" doc:id="f7367a0e-863f-4d23-9206-03f49b8a49b1" message="#[write(payload,'application/json')]" />
+						<ee:transform doc:name="mask fields" doc:id="185e2230-0957-4b77-ae34-c0f27fa32f67" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+
+var rows = payload default []
+var customer = rows[0] default {}
+
+var account = (customer.ACCOUNTNUMBER default "") as String
+var adhar = (customer.AADHAARNUMBER default "") as String
+var mobile = (customer.MOBILENUMBER default "") as String
+var email = (customer.EMAIL default "") as String
+
+---
+{
+    mobileNumber: mobile,
+    customerName: customer.FULLNAME default "Customer",
+
+    accountNumber:
+        if (sizeOf(account) >= 4)
+            "XXXXXX" ++ account[-4 to -1]
+        else
+            "Not Available",
+
+    accountStatus: customer.STATUS default "N/A",
+    currentBalance: customer.BALANCE default 0,
+
+    email:
+        if (email contains "@")
+            email[0 to 1] ++ "******@" ++ ((email splitBy "@")[1])
+        else
+            "Not Available",
+
+    bankName: customer.BANKNAME default "Real Bank",
+
+    address:
+        if ((customer.ADDRESS default "") != "")
+            "************"
+        else
+            "Not Available",
+
+    aadhaarNumber:
+        if (sizeOf(adhar) >= 4)
+            "XXXXXXXX" ++ adhar[-4 to -1]
+        else
+            "Not Available",
+
+    createdAt: customer.CREATED_AT default "",
+
+    transactions:
+        rows map (item) -> {
+            transactionType: item.TRANSACTIONTYPE,
+            amount: item.AMOUNT,
+            balanceAfterTransaction: item.BALANCEAFTERTRANSACTION,
+            timestamp: item.TIMESTAMP
+        }
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+						<http:request method="${http.requester.method}" doc:name="Request send to whatsapp assistant" doc:id="57c89547-4d94-4c9c-a89d-c46664b4f5af" config-ref="HTTP_Request_configuration" path="${http.requester.path}" >
+							<http:body ><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+
+var txns =
+    if (isEmpty(payload.transactions default []))
+        "No recent transactions."
+    else
+        (payload.transactions map (t,index) ->
+            (index + 1) as String ++ ". " ++
+            (t.transactionType default "") ++
+            " | ₹" ++ (t.amount as String) ++
+            " | Balance: ₹" ++ (t.balanceAfterTransaction as String) ++
+            " | " ++ (t.timestamp as String)
+        ) joinBy "\n"
+
+---
+{
+    token: p("ultramsg.token"),
+
+    to: "91" ++ (payload.mobileNumber as String),
+
+    body:
+        "🏦 *REAL BANK*\n\n" ++
+        "👤 Customer: " ++ payload.customerName ++ "\n" ++
+        "💳 Account: " ++ payload.accountNumber ++ "\n" ++
+        "📱 *Mobile:* " ++ (payload.mobileNumber default "N/A") ++ "\n" ++
+        "📌 *Status:* " ++ (payload.accountStatus default "N/A") ++ "\n" ++
+        "📧 *Email:* " ++ (payload.email default "N/A") ++ "\n" ++
+        "🏠 *Address:* " ++ (payload.address default "N/A") ++ "\n" ++
+        "📅 *Account Created:* " ++ ((payload.createdAt default "") as String) ++ "\n\n" ++
+        "🏦 *Bank:* " ++ (payload.bankName default "Real Bank") ++ "\n" ++
+        
+        "💰 Balance: ₹" ++ (payload.currentBalance as String) ++ "\n\n" ++
+        "📜 Last Transactions\n" ++
+        txns
+}]]]></http:body>
+							<http:query-params ><![CDATA[#[output application/json
+---
+{
+	token : "s4gyjlv0audzesjd"
+}]]]></http:query-params>
+						</http:request>
+						<logger level="INFO" doc:name="UltraMsg Response" doc:id="8efe91cb-1003-44ec-a308-6a0f0cf1f9a6" message="#[write(payload,'application/json')]" />
+					
+</otherwise>
+				</choice>
+			</when>
+			<when expression="#[vars.message == 'balance']" >
+				<logger level="INFO" doc:name="Inside choice route" doc:id="9c8c01b5-a8f6-4ed1-8f66-84698eaa4a68" message="============Inside choice route=========" />
+				<choice doc:name="Balance " doc:id="b5788a98-93e9-4ee6-8b80-997b46fe6810" >
+					<when expression="#[sizeOf(payload) == 0]" >
+						<ee:transform doc:name="account does not exist" doc:id="0ca47338-72eb-408f-ae05-855634a344db" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"bank_account_detailes": {
+		"account_status": {
+			"status": "FAILED",
+			"statusCode": "404",
+			"message": "An account does not exists with the provided customer details. Please try with new details. If you are a new customer, please validate your information."	
+		}
+	}
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+						<logger level="INFO" doc:name="The customer account deatils does not  existed in Database" doc:id="0ee71f77-b7d3-4121-9a26-37cc3338061a" message="----------------------------The customer account deatils does not  existed in Database--------------------------" />
+					</when>
+					<otherwise >
+						<logger level="INFO" doc:name="Before database inside  balance choice router" doc:id="738aed23-b0f9-43e5-ba8c-93a8fa704d61" message="===============Before database inside  balance choice router============" />
+						<snowflake:select doc:name="retrive the account data by the user mobile number" doc:id="fdc8c356-c252-4806-b141-bdeb2979b163" config-ref="Snowflake_Config">
+							<snowflake:sql><![CDATA[SELECT
+    FULLNAME,
+    ACCOUNTNUMBER,
+    BALANCE,
+    BANKNAME,
+    MOBILENUMBER
+FROM BANK_CUSTOMER_DATA
+WHERE MOBILENUMBER = :mobileNumber;]]></snowflake:sql>
+							<snowflake:input-parameters><![CDATA[#[{
+	"mobileNumber": vars.mobileNumber
+}]]]></snowflake:input-parameters>
+						</snowflake:select>
+						<logger level="INFO" doc:name="after retrive data the output of data base is array transform into json" doc:id="2fd91d5e-9fa6-4e79-866c-79858ab5577e" message="#[write(payload,'application/json')]" />
+						<http:request method="${http.requester.method}" doc:name="Request send to whatsapp assistant" doc:id="72113994-f0d2-469a-a3cd-8cf9ddcb4196" config-ref="HTTP_Request_configuration" path="${http.requester.path}" >
+							<http:body ><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+
+// Safely extract mobile number from array or fallback to "N/A"
+var mobileNumber = 
+    if (payload.mobileNumber is Array)
+        (payload.mobileNumber[0] as String) default "N/A"
+    else 
+        (payload.mobileNumber as String) default "N/A"
+
+// Use default values for potentially null fields
+var customerName = payload.FULLNAME[0] default "N/A"
+var accountNumber = payload.ACCOUNTNUMBER[0] default "N/A"
+var bankName = payload.BANKNAME[0] default "N/A"
+var balance = payload.BALANCE[0] default "N/A"
+---
+{
+    token: p("ultramsg.token"),
+    to: "91" ++ mobileNumber,
+    body: 
+        "👤 Customer: " ++ customerName ++ "\n" ++
+        "💳 Account: " ++ accountNumber ++ "\n" ++
+        "📱 *Mobile:* " ++ mobileNumber ++ "\n" ++
+        "💰 Balance: ₹" ++ balance ++ "\n\n" ++
+        "🏦 *Bank:* " ++ bankName ++ "\n"
+}]]]></http:body>
+							<http:query-params ><![CDATA[#[output application/json
+---
+{
+	token : "s4gyjlv0audzesjd"
+}]]]></http:query-params>
+						</http:request>
+						<logger level="INFO" doc:name="after request from ultrmesg soap response" doc:id="5ffcf54b-ee3f-494c-aee7-c4ed00ec111c" message="========after request from ultrmesg soap response======="/>
+					
+</otherwise>
+				</choice>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Unknown command" doc:id="a7393717-aa84-4130-ab81-5e57c57574f5" message="#[vars.message]" />
+				<set-payload value='#[{"status":"UNKNOWN COMMAND"}]' doc:name="status" doc:id="b84717c1-b6ac-4c90-a35b-a058d6a3bc31" />
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="Whatsapp assistant End flow" doc:id="648c2620-23cc-4852-9d4f-2f252c0e16b0" message="#[payload]"/>
+    </flow>
+	
+	
+	
+	</mule>

@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:snowflake="http://www.mulesoft.org/schema/mule/snowflake"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd">
+	
+	<flow name="get:\cards:universal-banking-all-services-sapi-config">
+		<logger level="INFO" doc:name="Start get cards detailes by accountNumber" doc:id="2f5b77ec-e996-4fa2-8fdc-4859600b968c" message="=========Start get cards detailes by accountNumber==========="/>
+		<snowflake:select doc:name="retrive card detailes" doc:id="86669d60-cc28-414c-adbb-c60b5ecc355f" config-ref="Snowflake_Config" >
+			<snowflake:sql ><![CDATA[SELECT
+    CUSTOMER_ID,
+    ACCOUNTNUMBER,
+    CONCAT('XXXXXXXXX', RIGHT(CARD_NUMBER, 3)) AS CARD_NUMBER,
+    CARD_TYPE,
+    NETWORK,
+    EXPIRY_DATE,
+    STATUS,
+    CREATED_DATE
+FROM CARDS
+WHERE ACCOUNTNUMBER = :accountNumber;]]></snowflake:sql>
+			<snowflake:input-parameters ><![CDATA[#[{
+	"accountNumber": attributes.queryParams.accountNumber
+}]]]></snowflake:input-parameters>
+		</snowflake:select>
+		<logger level="INFO" doc:name="After database" doc:id="42677a4e-9577-4a8a-a8cb-9604d9775c44" message="==========After database========="/>
+		<choice doc:name="Choice" doc:id="f20fd656-35ce-4e67-bf51-443a005c2fcc" >
+			<when expression="#[sizeOf(payload) &gt; 0]">
+				<set-payload value="#[payload]" doc:name="Set Payload" doc:id="8a2cf0c0-6a11-44a7-bc9e-45cbe3c4da16" />
+			</when>
+			<otherwise >
+				<raise-error doc:name="Raise error" doc:id="2b254258-6790-4448-ae0a-3b25f1842a80" type="CARD:NOT_FOUND" description='"No cards found for the given account number"'/>
+			
+</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="after validation" doc:id="1f1c186e-d0dc-4821-9594-91b06e9ffb74" message="=====after validation=========="/>
+		<ee:transform doc:name="output">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: 200,
+    message: "Requested account card details retrieved successfully.",
+    customerInfo: {
+        data: payload map (card) -> {
+            cardNumber: card.CARD_NUMBER,
+            cardType: card.CARD_TYPE,
+            network: card.NETWORK,
+            status: card.STATUS,
+            accountNumber: card.ACCOUNTNUMBER,
+            createdDate: card.CREATED_DATE,
+            expiryDate: card.EXPIRY_DATE
+        }
+    }
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+		<logger level="INFO" doc:name="End get card detailes flow" doc:id="174419bb-9898-43c1-8999-2dd62815295e" message="============End get card detailes flow===========#[payload]"/>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="9c0356ff-cbff-4d7d-b5b8-f8d960d26247" type="CARD:NOT_FOUND">
+				<set-variable value="404" doc:name="CARD:NOT_FOUND" doc:id="b38759c9-feef-4c38-b5f7-09a00e73044f" variableName="CARD:NOT_FOUND"/>
+				<ee:transform doc:name="error output" doc:id="6f56273c-544e-4ab2-b94b-cc53f153466b" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "FAILED",
+    message: "No cards found for the given account number."
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</on-error-propagate>
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="853cc07b-0f70-42f3-9d0e-bd5565a445c7" type="ANY">
+				<set-variable value="500" doc:name="Any error " doc:id="ddf0928d-9de7-450c-a51d-8fc0473a96f1" variableName="httpStatus"/>
+				<ee:transform doc:name="error output" doc:id="e3982660-0d47-48e3-b0f5-42b2784ef68a" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "FAILED",
+    message: "Internal Server Error."
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</on-error-propagate>
+		</error-handler>
+    </flow>
+	
+	
+	
+	
+	
+	
+	</mule>

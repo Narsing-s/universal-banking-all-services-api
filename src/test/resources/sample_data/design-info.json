@@ -1,0 +1,22 @@
+{
+  "sampleData": {
+    "e1a43a0d-0f61-4066-a53d-d3fa9ab53b00": {
+      "vars-customer_Id": "sample_data/defaultnumbertype.dwl",
+      "vars-accountNumber": "sample_data/defaultstringtype.dwl",
+      "vars-generateCardNumber": "sample_data/defaultstringtype_1.dwl",
+      "vars-cardType": "sample_data/weave.dwl",
+      "vars-network": "sample_data/Weave_1.dwl"
+    },
+    "8df1b2ae-f146-49c9-91b6-fde9920e3a90": {
+      "payload": "sample_data/list_java.dwl"
+    },
+    "b77a233c-4a82-43fa-814a-72257c8d33ce": {
+      "vars-inputAttributes": "sample_data/json.json",
+      "vars-inputPayload": "sample_data/Weave_2.dwl",
+      "vars-accountNumber": "sample_data/defaultstringtype.json",
+      "vars-ifsc": "sample_data/defaultstringtype_2.dwl",
+      "vars-upiid": "sample_data/defaultstringtype_3.dwl",
+      "vars-branchName": "sample_data/defaultstringtype_4.dwl"
+    }
+  }
+}

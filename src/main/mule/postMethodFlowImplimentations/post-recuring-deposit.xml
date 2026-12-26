@@ -1,0 +1,347 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:email="http://www.mulesoft.org/schema/mule/email" xmlns:snowflake="http://www.mulesoft.org/schema/mule/snowflake"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd
+http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	
+	<flow name="post:\recurring-deposits:application\json:universal-banking-all-services-sapi-config">
+		<logger level="INFO" doc:name="Start recurring deposite flow" doc:id="58eabead-391e-4e2b-8c00-0f50edd7fb8f" message="===============Start recurring deposite flow=========="/>
+		<set-variable value="#['TXN' ++ now() as String {format:'yyyyMMddHHmmss'}]" doc:name="transactionId" doc:id="72e09941-da8c-4275-8bca-a3c0194f1246" variableName="transactionId"/>
+		<set-variable value="#['RD' ++ now() as String {format:'yyyyMMddHHmmss'}]" doc:name="rdId" doc:id="1695d221-9128-44c8-8fbd-dbc289d7a56f" variableName="rdId"/>
+		<set-variable value="'ACTIVE'" doc:name="status" doc:id="76ad0bd0-bb41-4c1c-aaf4-2c78012d2b2e" variableName="status"/>
+		<set-variable value="#[payload.monthlyAmount]" doc:name="monthlyAmount" doc:id="d28ec194-4c18-4570-a0bc-19f10bede28a" variableName="monthlyAmount"/>
+		<set-variable value="#[payload.tenureMonths]" doc:name="tenureMonths" doc:id="d4869e88-0755-4f9a-94e7-e1aa74030688" variableName="tenureMonths"/>
+		<set-variable value="#[payload.accountNumber]" doc:name="accountNumber" doc:id="9c7d0a28-155c-40ae-b0ea-c732cfbbc5b6" variableName="accountNumber"/>
+		<set-variable value="#[%dw 2.0&#10;output application/java&#10;&#10;var tenure = (vars.tenureMonths default 0) as Number&#10;&#10;---&#10;if (tenure &lt;= 12)&#10;    6.5&#10;else if (tenure &lt;= 24)&#10;    6.75&#10;else if (tenure &lt;= 36)&#10;    7.0&#10;else if (tenure &lt;= 60)&#10;    7.25&#10;else&#10;    7.5]" doc:name="interestRate" doc:id="12ccb573-4afb-42bd-a28b-f8f9c802e3d6" variableName="interestRate" />
+		<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;"DT" ++ (now() as String {format: "yyyyMMddHHmmss"})]' doc:name="depositId" doc:id="78527afe-370a-45c7-9bd6-e69aaaff74cc" variableName="depositId"/>
+		<set-variable value="#[(now() + |P1M|) as Date]" doc:name="nextInstallmentDate" doc:id="03a80d83-a67b-4abb-a987-e61bd93f76f5" variableName="nextInstallmentDate"/>
+		<set-variable value="0" doc:name="installmentsPaid" doc:id="9b4a82b9-6a3e-4c79-b5cf-ffc46a32b19f" variableName="installmentsPaid"/>
+		<set-variable value="#[payload.tenureMonths]" doc:name="totalInstallments" doc:id="c0220bbf-aa7e-430e-9b54-a1ac89b1c023" variableName="totalInstallments"/>
+		<set-variable value="#[now() as Date]" doc:name="startDate" doc:id="96294bb6-9b7b-489d-8c7d-870782196abd" variableName="startDate"/>
+		<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;(now() + ("P" ++ (vars.tenureMonths as String) ++ "M") as Period) as Date]' doc:name="maturityDate" doc:id="0a4ecafb-3cb4-4b2c-bca2-f73d43917bdd" variableName="maturityDate"/>
+		<snowflake:select doc:name="retrive customer detailes by accountNumber" doc:id="2d5208e5-b2b8-457c-b94f-817eb6736630" config-ref="Snowflake_Config">
+			<snowflake:sql ><![CDATA[SELECT
+    ACCOUNTNUMBER,
+    FULLNAME,
+    MOBILENUMBER,
+    EMAIL,
+    BALANCE
+FROM bank_customer_data
+WHERE ACCOUNTNUMBER = :ACCOUNTNUMBER;]]></snowflake:sql>
+			<snowflake:input-parameters ><![CDATA[#[{
+	"ACCOUNTNUMBER": payload.accountNumber
+}]]]></snowflake:input-parameters>
+		</snowflake:select>
+		<set-variable value="#[payload[0].EMAIL]" doc:name="email" doc:id="50d75e21-c404-4feb-b994-93ec4de8a9a2" variableName="email" />
+		<set-variable value="#[payload[0].FULLNAME]" doc:name="fullName" doc:id="0d67cf0f-57a3-4044-a5ff-0e9c5f0620de" variableName="fullName" />
+		<set-variable value="#[payload[0].MOBILENUMBER]" doc:name="mobileNumber" doc:id="02f6e364-c56e-4c62-9b65-cd47d4b7981a" variableName="mobileNumber" />
+		<choice doc:name="Choice" doc:id="6684b50e-b8f8-4302-9dd8-f11f05ac7091" >
+			<when expression="#[payload[0].BALANCE &lt; vars.monthlyAmount]">
+				<ee:transform doc:name="insufficient balance" doc:id="f4d34b04-eded-48bb-88ae-7d200eb2b0c2" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"status":"FAILED",
+	"message":"Insufficient balance"
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="After update database" doc:id="6113d2f6-4f96-4f41-9ffc-4d95c86d2af0" message="==================After update database============"/>
+				<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;((vars.monthlyAmount as Number) * (vars.tenureMonths as Number))&#10;+&#10;(&#10;    ((vars.monthlyAmount as Number) * (vars.tenureMonths as Number))&#10;    * (vars.interestRate as Number) / 100&#10;)]" doc:name="maturityAmount" doc:id="0f358015-afd7-4ccf-bde9-bd57a3ff325d" variableName="maturityAmount"/>
+				<snowflake:insert doc:name="Insert database into database" doc:id="329b1432-353a-46a6-9510-469c2f95c83b" config-ref="Snowflake_Config">
+					<snowflake:sql ><![CDATA[INSERT INTO RECURRING_DEPOSIT_DETAILS
+(
+    RDID,
+    ACCOUNTNUMBER,
+    MONTHLYAMOUNT,
+    TENUREMONTHS,
+    INTERESTRATE,
+    STARTDATE,
+    MATURITYDATE,
+    MATURITYAMOUNT,
+    STATUS,
+    CREATEDDATE,
+    INSTALLMENTSPAID,
+    TOTALINSTALLMENTS,
+    NEXTINSTALLMENTDATE,
+    MOBILENUMBER,
+    EMAIL
+)
+VALUES
+(
+    :RDID,
+    :ACCOUNTNUMBER,
+    :MONTHLYAMOUNT,
+    :TENUREMONTHS,
+    :INTERESTRATE,
+    :STARTDATE,
+    :MATURITYDATE,
+    :MATURITYAMOUNT,
+    'ACTIVE',
+    CURRENT_TIMESTAMP(),
+    :INSTALLMENTSPAID,
+    :TOTALINSTALLMENTS,
+    :NEXTINSTALLMENTDATE,
+    :MOBILENUMBER,
+    :EMAIL
+);]]></snowflake:sql>
+					<snowflake:input-parameters ><![CDATA[#[%dw 2.0
+output application/java
+---
+{
+    RDID: vars.rdId,
+    ACCOUNTNUMBER: vars.accountNumber,
+    MONTHLYAMOUNT: vars.monthlyAmount,
+    TENUREMONTHS: vars.tenureMonths,
+    INTERESTRATE: vars.interestRate,
+    INSTALLMENTSPAID: vars.installmentsPaid,
+    TOTALINSTALLMENTS: vars.totalInstallments,
+    NEXTINSTALLMENTDATE: vars.nextInstallmentDate as String {format: "yyyy-MM-dd"},
+    MATURITYAMOUNT: vars.maturityAmount,
+    STARTDATE: vars.startDate as String {format: "yyyy-MM-dd"},
+    MATURITYDATE: vars.maturityDate as String {format: "yyyy-MM-dd"},
+    MOBILENUMBER: vars.mobileNumber,
+    EMAIL: vars.email
+}]]]></snowflake:input-parameters>
+				</snowflake:insert>
+				<logger level="INFO" doc:name="After insert logger " doc:id="ae0d67b8-1945-4a17-9ff7-7178a20eb2ca" message="'Email = #[vars.email], Mobile = #[vars.mobileNumber], Name = #[vars.fullName]'"/>
+				<scatter-gather doc:name="Scatter-Gather" doc:id="4e82f43d-d53b-4663-9864-1ef0dacd35ce">
+					<route>
+						<logger level="INFO" doc:name="Before otp email sending to user" doc:id="fd797800-ee1f-4930-9c10-527ac38ed407" message="======Before email sending to user========" />
+						<set-variable value='#[%dw 2.0&#10;output text/plain&#10;---&#10;"&lt;!DOCTYPE html&gt;\n" ++&#10;"&lt;html&gt;\n" ++&#10;"&lt;head&gt;\n" ++&#10;"&lt;meta charset=\"UTF-8\"/&gt;\n" ++&#10;"&lt;title&gt;Recurring Deposit Confirmation&lt;/title&gt;\n" ++&#10;"&lt;/head&gt;\n" ++&#10;&#10;"&lt;body style=\"margin:0;padding:20px;background:#eef2f7;font-family:Arial,sans-serif;\"&gt;\n" ++&#10;&#10;"&lt;table width=\"650\" align=\"center\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#ffffff;border:1px solid #dddddd;border-radius:10px;\"&gt;\n" ++&#10;&#10;"&lt;tr&gt;\n" ++&#10;"&lt;td style=\"background:#0d6efd;color:#ffffff;padding:25px;text-align:center;\"&gt;\n" ++&#10;"&lt;h2&gt;🏦 Universal Banking&lt;/h2&gt;\n" ++&#10;"&lt;p&gt;Recurring Deposit Successfully Created&lt;/p&gt;\n" ++&#10;"&lt;/td&gt;\n" ++&#10;"&lt;/tr&gt;\n" ++&#10;&#10;"&lt;tr&gt;\n" ++&#10;"&lt;td style=\"padding:30px;\"&gt;\n" ++&#10;&#10;"&lt;p&gt;Dear &lt;b&gt;" ++ ((vars.fullName default "Customer") as String) ++ "&lt;/b&gt;,&lt;/p&gt;\n" ++&#10;&#10;"&lt;p&gt;Your Recurring Deposit has been successfully created.&lt;/p&gt;\n" ++&#10;&#10;"&lt;table width=\"100%\" border=\"1\" cellpadding=\"8\" cellspacing=\"0\" style=\"border-collapse:collapse;\"&gt;\n" ++&#10;&#10;"&lt;tr&gt;&lt;td&gt;&lt;b&gt;RD ID&lt;/b&gt;&lt;/td&gt;&lt;td&gt;" ++ ((vars.rdId default "") as String) ++ "&lt;/td&gt;&lt;/tr&gt;\n" ++&#10;&#10;"&lt;tr&gt;&lt;td&gt;&lt;b&gt;Account Number&lt;/b&gt;&lt;/td&gt;&lt;td&gt;" ++ ((vars.accountNumber default "") as String) ++ "&lt;/td&gt;&lt;/tr&gt;\n" ++&#10;&#10;"&lt;tr&gt;&lt;td&gt;&lt;b&gt;Monthly Amount&lt;/b&gt;&lt;/td&gt;&lt;td&gt;₹ " ++ ((vars.monthlyAmount default 0) as String) ++ "&lt;/td&gt;&lt;/tr&gt;\n" ++&#10;&#10;"&lt;tr&gt;&lt;td&gt;&lt;b&gt;Tenure&lt;/b&gt;&lt;/td&gt;&lt;td&gt;" ++ ((vars.tenureMonths default 0) as String) ++ " Months&lt;/td&gt;&lt;/tr&gt;\n" ++&#10;&#10;"&lt;tr&gt;&lt;td&gt;&lt;b&gt;Interest Rate&lt;/b&gt;&lt;/td&gt;&lt;td&gt;" ++ ((vars.interestRate default 0) as String) ++ "%&lt;/td&gt;&lt;/tr&gt;\n" ++&#10;&#10;"&lt;tr&gt;&lt;td&gt;&lt;b&gt;Maturity Amount&lt;/b&gt;&lt;/td&gt;&lt;td&gt;₹ " ++ ((vars.maturityAmount default 0) as String) ++ "&lt;/td&gt;&lt;/tr&gt;\n" ++&#10;&#10;"&lt;tr&gt;&lt;td&gt;&lt;b&gt;Start Date&lt;/b&gt;&lt;/td&gt;&lt;td&gt;" ++ ((vars.startDate default "") as String) ++ "&lt;/td&gt;&lt;/tr&gt;\n" ++&#10;&#10;"&lt;tr&gt;&lt;td&gt;&lt;b&gt;Maturity Date&lt;/b&gt;&lt;/td&gt;&lt;td&gt;" ++ ((vars.maturityDate default "") as String) ++ "&lt;/td&gt;&lt;/tr&gt;\n" ++&#10;&#10;"&lt;tr&gt;&lt;td&gt;&lt;b&gt;Next Installment Date&lt;/b&gt;&lt;/td&gt;&lt;td&gt;" ++ ((vars.nextInstallmentDate default "") as String) ++ "&lt;/td&gt;&lt;/tr&gt;\n" ++&#10;&#10;"&lt;tr&gt;&lt;td&gt;&lt;b&gt;Status&lt;/b&gt;&lt;/td&gt;&lt;td style=\"color:green;\"&gt;&lt;b&gt;ACTIVE&lt;/b&gt;&lt;/td&gt;&lt;/tr&gt;\n" ++&#10;&#10;"&lt;/table&gt;\n" ++&#10;&#10;"&lt;br/&gt;\n" ++&#10;&#10;"&lt;div style=\"text-align:center;\"&gt;\n" ++&#10;"&lt;a href=\"https://www.universalbank.com\" style=\"background:#0d6efd;color:#ffffff;padding:12px 25px;text-decoration:none;border-radius:5px;\"&gt;View Account&lt;/a&gt;\n" ++&#10;"&lt;/div&gt;\n" ++&#10;&#10;"&lt;br/&gt;\n" ++&#10;&#10;"&lt;p&gt;Thank you for choosing &lt;b&gt;Universal Banking&lt;/b&gt;.&lt;/p&gt;\n" ++&#10;&#10;"&lt;/td&gt;\n" ++&#10;"&lt;/tr&gt;\n" ++&#10;&#10;"&lt;tr&gt;\n" ++&#10;"&lt;td style=\"background:#0d1b2a;color:#ffffff;text-align:center;padding:20px;\"&gt;\n" ++&#10;"&lt;p&gt;Customer Care: 1800-123-4567&lt;/p&gt;\n" ++&#10;"&lt;p&gt;Email: support@universalbank.com&lt;/p&gt;\n" ++&#10;"&lt;p style=\"font-size:12px;\"&gt;© 2027 Universal Banking. All Rights Reserved.&lt;/p&gt;\n" ++&#10;"&lt;/td&gt;\n" ++&#10;"&lt;/tr&gt;\n" ++&#10;&#10;"&lt;/table&gt;\n" ++&#10;&#10;"&lt;/body&gt;\n" ++&#10;"&lt;/html&gt;"]' doc:name="emailbody" doc:id="d89820ab-5e76-48b8-8067-95b3d5f576cb" variableName="emailbody" />
+						<parse-template doc:name="Parse Template" doc:id="9e4d3fc9-abc0-40c2-8ee7-75512b182211">
+							<content>&lt;html&gt;
+&lt;head&gt;
+    &lt;style&gt;
+        body {
+            text-align: center;
+        }
+
+        table {
+            margin: 0 auto;
+            height: 20vh;
+            width: 40vh;
+        }
+
+        h1 {
+            color: green;
+        }
+        h6 {
+            color: red;
+        }
+    &lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+    &lt;h3&gt;#[vars.emailbody]&lt;/h3&gt;
+    
+&lt;/body&gt;
+&lt;/html&gt;
+</content>
+						</parse-template>
+						<try doc:name="Try" doc:id="f617cf16-6f64-4d1e-880b-c8f557e08424">
+							<email:send doc:name="otp email sent to the user" doc:id="7d6dff8e-23ca-4f61-af09-fd413de186a5" config-ref="Email_SMTP" fromAddress="narsingbeesetti006@gmail.com" subject="#['Recurring Deposit Created Successfully - ' ++ vars.rdId as String]">
+								<email:to-addresses>
+									<email:to-address value="#[vars.email]" />
+									<email:to-address value="support.realbank@gmail.com" />
+								</email:to-addresses>
+								<email:body contentType="text/html" />
+							</email:send>
+							<set-variable value="SENT" doc:name="emailStatus" doc:id="83d07d12-e147-48e1-8767-07e4a8e1616c" variableName="emailStatus" />
+							<set-variable value="null" doc:name="emailErrorNull" doc:id="016c5205-e542-4d78-9e5b-64a1b51dc33a" variableName="emailErrorNull" />
+							<error-handler>
+								<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="392f3fc7-0867-45e8-9b0b-61a09bbdc2d2">
+									<set-variable value="FAILED" doc:name="emailStatus" doc:id="9abaa3ab-40f9-443e-9848-122f7c8ac69e" variableName="emailStatus" />
+									<set-variable value="#[error.description default 'Email notification failed']" doc:name="emailError" doc:id="03f4149f-3051-4089-a773-d4bb81e707f7" variableName="emailError" />
+								</on-error-continue>
+							</error-handler>
+						</try>
+					</route>
+					<route>
+						<logger level="INFO" doc:name="Before salary credit send to whatsapp to respective user" doc:id="22a35deb-a065-4c93-808a-defbe11f08f8" message="=========Before salary credit send to whatsapp to respective user========" />
+						<try doc:name="Try" doc:id="4a3c88ca-4639-4bce-9e5b-94a5ca41eeb3">
+							<logger level="INFO" doc:name="Logger" doc:id="ea2e43a2-3ce7-4c16-8bc7-f9924fd88f97" message="'Payload = #[write(payload,&quot;application/json&quot;)]'"/>
+							<http:request method="POST" doc:name="Request send to whatsapp assistant" doc:id="ff3a5d31-282b-4931-b625-0894d35a6998" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" sendCorrelationId="ALWAYS">
+								<http:body><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+    token: p("ultramsg.token"),
+
+    to:
+        if ((vars.mobileNumber default "") startsWith "91")
+            vars.mobileNumber
+        else
+            "91" ++ (vars.mobileNumber default ""),
+
+    body:
+        "Dear " ++
+        (vars.fullName default "Customer") ++
+        ",\n\n" ++
+
+        "Your Recurring Deposit has been successfully created.\n\n" ++
+
+        "Recurring Deposit Details:\n" ++
+
+        "RD ID: " ++
+        (vars.rdId default "N/A") ++
+        "\n" ++
+
+        "Account Number: " ++
+        (vars.accountNumber default "N/A") ++
+        "\n" ++
+
+        "Monthly Amount: INR " ++
+        ((vars.monthlyAmount default 0) as String) ++
+        "\n" ++
+
+        "Tenure: " ++
+        ((vars.tenureMonths default 0) as String) ++
+        " Months\n" ++
+
+        "Interest Rate: " ++
+        ((vars.interestRate default 0) as String) ++
+        "%\n" ++
+
+        "Maturity Amount: INR " ++
+        ((vars.maturityAmount default 0) as String) ++
+        "\n" ++
+
+        "Start Date: " ++
+        ((vars.startDate default "") as String) ++
+        "\n" ++
+
+        "Maturity Date: " ++
+        ((vars.maturityDate default "") as String) ++
+        "\n" ++
+
+        "Transaction ID: " ++
+        (vars.transactionId default "N/A") ++
+        "\n\n" ++
+
+        "Thank you,\n" ++
+        "Universal Banking"
+}]]]></http:body>
+								<http:query-params><![CDATA[#[output application/json
+---
+{
+	token : "s4gyjlv0audzesjd"
+}]]]></http:query-params>
+							</http:request>
+							<set-variable value="SENT" doc:name="whatsappStatus" doc:id="fd6ee28d-0beb-45fa-a5a2-a380b3cabc8d" variableName="whatsappStatus" />
+							<set-variable value="null" doc:name="whatsappError" doc:id="f9d4cb96-c1b8-4753-a18a-b81918f7404e" variableName="whatsappError" />
+							<error-handler>
+								<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="ad13c902-b1d2-415e-8813-849c85bbf37a">
+									<set-variable value="FAILED" doc:name="whatsappStatus" doc:id="041b4cfe-e254-4ab5-b304-2e062785f2e4" variableName="whatsappStatus" />
+									<set-variable value="#[error.description default 'WhatsApp notification failed']" doc:name="whatsappError" doc:id="57990495-8d27-42bc-b705-3bdf11815a9e" variableName="whatsappError" />
+								</on-error-continue>
+							</error-handler>
+						</try>
+						<logger level="INFO" doc:name="UltraMsg Response" doc:id="68147dba-855b-4ffc-a91a-fd8b092c08b9" message="#[write(payload,'application/json')]" />
+					</route>
+				</scatter-gather>
+				<ee:transform doc:name="output" doc:id="3186503b-e30d-48ab-8526-f3032a711350" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "SUCCESS",
+    statusCode: 201,
+    message: "Recurring Deposit has been created successfully.",
+
+    data: {
+
+        rdId: vars.rdId,
+
+        depositId: vars.depositId,
+
+        transactionId: vars.transactionId,
+
+        account: {
+            accountNumber:
+                if(sizeOf(vars.accountNumber) > 4)
+                    ("XXXXXXXX" ++ vars.accountNumber[-4 to -1])
+                else
+                    vars.accountNumber,
+
+            customerName: vars.fullName
+        },
+
+        deposit: {
+
+            monthlyAmount: vars.monthlyAmount,
+
+            currency: "INR",
+
+            tenureMonths: vars.tenureMonths,
+
+            interestRate: vars.interestRate,
+
+            startDate:
+                vars.startDate as String {
+                    format: "yyyy-MM-dd"
+                },
+
+            nextInstallmentDate:
+                vars.nextInstallmentDate as String {
+                    format: "yyyy-MM-dd"
+                },
+
+            maturityDate:
+                vars.maturityDate as String {
+                    format: "yyyy-MM-dd"
+                },
+
+            maturityAmount: vars.maturityAmount,
+
+            installmentsPaid: vars.installmentsPaid,
+
+            remainingInstallments:
+                vars.totalInstallments - vars.installmentsPaid,
+
+            status: vars.status
+        },
+
+        notifications: {
+
+            email:
+                vars.email,
+
+            mobileNumber:
+                "91******" ++ vars.mobileNumber[-4 to -1],
+
+            emailSent: true,
+
+            smsSent: true
+        }
+    },
+
+    timestamp:
+        now() as String {
+            format: "yyyy-MM-dd'T'HH:mm:ssXXX"
+        }
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<logger level="INFO" doc:name="End recurring flow " doc:id="a0ec37cf-05f0-461b-a468-34da0a85955d" message="============End recurring flow ===="/>
+			
+</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="Recurring End Flow" doc:id="0ebcdd51-9fc4-4ffb-ac0c-81cdd4d9e48e" message="#[payload]"/>
+    </flow>
+	
+	
+	
+	
+	
+	
+	</mule>

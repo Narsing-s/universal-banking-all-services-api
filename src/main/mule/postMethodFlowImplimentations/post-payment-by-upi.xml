@@ -1,0 +1,624 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:email="http://www.mulesoft.org/schema/mule/email" xmlns:snowflake="http://www.mulesoft.org/schema/mule/snowflake"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd
+http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	
+	
+	<flow name="post:\payments\upi:application\json:universal-banking-all-services-sapi-config">
+        <logger level="INFO" message="===== Start UPI money transfer=====" doc:name="Start UPI money transfer"/>
+		<set-variable value="#[payload.fromAccount]" doc:name="fromAccount" doc:id="b136e94e-55fe-4888-81af-2f24176709ec" variableName="fromAccount" />
+		<set-variable value="#[payload.amount]" doc:name="amount" doc:id="b6b810f3-d8fd-4221-9eff-0806c8a32a6c" variableName="amount" />
+		<choice doc:name="Validate Amount" doc:id="4282d6bc-ff0a-4592-8549-2db3b952bc04" >
+			<when expression="#[vars.amount &lt;= 0]">
+				<ee:transform doc:name="Transform Message" doc:id="df78b414-2405-4f49-8bb8-d4776d382a64" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "FAILED",
+    message: "Amount must be greater than zero."
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise>
+				<logger level="INFO" doc:name="Valid amount" doc:id="633d22b7-a5d3-4aa9-9afa-18e5949a53ad" message="=========Valid amount============="/>
+				<set-variable value="#[payload.upiId]" doc:name="upiId" doc:id="c3b5fa81-8229-45f8-9b5c-90fb08e1bc3e" variableName="upiId" />
+				<set-variable value="#[payload.remarks as String]" doc:name="remarks" doc:id="2a4765e5-201c-4776-a9a7-a6b89db6a143" variableName="remarks" />
+				<set-variable value="#['TXN' ++ (now() as String {format:'yyyyMMddHHmmssSSS'})]" doc:name="transactionId" doc:id="fbecf914-350c-4f27-b22c-cc8e2e65ac9d" variableName="transactionId" />
+				<snowflake:select doc:name="retrive balance of customer by accountNumber" doc:id="155b4966-be2f-449f-be79-e3418e3ffd51" config-ref="Snowflake_Config">
+			<snowflake:sql><![CDATA[SELECT ACCOUNTNUMBER,
+       FULLNAME,
+       EMAIL,
+       MOBILENUMBER,
+       BALANCE,
+       STATUS
+FROM BANK_CUSTOMER_DATA
+WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
+			<snowflake:input-parameters><![CDATA[#[{
+	ACCOUNTNUMBER: vars.fromAccount
+}]]]></snowflake:input-parameters>
+		</snowflake:select>
+				<choice doc:name="Choice" doc:id="bd1b2fa2-c945-4751-bffb-1a0a4ba82b4a">
+			<when expression="#[isEmpty(payload)]">
+				<ee:transform doc:name="source account not found" doc:id="3db33657-bd09-468f-ab10-f50fb386b19b">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	status:'FAILED',
+	message:'Source account not found.'
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise>
+				<set-variable value="#[payload[0].STATUS]" doc:name="sourceAccountStatus" doc:id="a3aab77b-2194-4e9a-9072-c797a5716eda" variableName="sourceAccountStatus"/>
+						<set-variable value="#[payload[0].BALANCE]" doc:name="sourceBalance" doc:id="150c9422-012a-48ec-a638-8ceb210fab5d" variableName="sourceBalance" />
+						<set-variable value="#[payload[0].FULLNAME as String]" doc:name="senderName" doc:id="209fc84b-9818-4948-90aa-739a09b41e7e" variableName="senderName"/>
+						<set-variable value="#[payload[0].EMAIL as String]" doc:name="senderEmail" doc:id="9a59417f-9780-450d-a6d6-585e3431ed5e" variableName="senderEmail" />
+						<set-variable value="#[payload[0].MOBILENUMBER as String]" doc:name="senderMobile" doc:id="f40d1532-97d7-4ee0-aa81-8bf4919a5aa7" variableName="senderMobile" />
+						<set-variable value="#[payload[0].ACCOUNTNUMBER as String]" doc:name="senderAccount" doc:id="99993443-dded-415e-b053-a488ece3e093" variableName="senderAccount" />
+						<choice doc:name="Validate Source Account based account status" doc:id="60238b24-d47d-4459-9162-363347f83e2d">
+							<when expression="#[(vars.sourceAccountStatus default '') != 'ACTIVE']">
+								<ee:transform doc:name="Source Account Locked" doc:id="c2cbb3d9-fe87-4c25-96b9-d461d587adbb" >
+									<ee:message >
+										<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "FAILED",
+    message: "Source account is locked. Transaction cannot be processed."
+}]]></ee:set-payload>
+									</ee:message>
+								</ee:transform>
+							</when>
+							<otherwise >
+								<snowflake:select doc:name="retrive the beneficiery account data" doc:id="a229fa69-f39c-4488-a31a-7c93e394097c" config-ref="Snowflake_Config">
+					<snowflake:sql><![CDATA[SELECT ACCOUNTNUMBER,
+       FULLNAME,
+       EMAIL,
+       MOBILENUMBER,
+       STATUS,
+       IFSC_CODE
+FROM BANK_CUSTOMER_DATA
+WHERE UPIID=:UPIID]]></snowflake:sql>
+					<snowflake:input-parameters><![CDATA[#[{
+	UPIID: vars.upiId
+}]]]></snowflake:input-parameters>
+				</snowflake:select>
+								<choice doc:name="Choice" doc:id="b207e50b-1c63-42c8-91d4-94fbd539c410">
+					<when expression="#[isEmpty(payload)]">
+						<ee:transform doc:name="invalid upi" doc:id="7d8a2e35-7444-46de-b5ce-b87473cf5237">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	status:'FAILED',
+	message:'Invalid UPI ID.'
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+					</when>
+					<otherwise>
+						<set-variable value="#[payload[0].STATUS]" doc:name="beneficiaryStatus" doc:id="9bf67138-bc3a-43f2-9aa4-a7b0d954bb6b" variableName="beneficiaryStatus"/>
+										<set-variable value="#[payload[0].ACCOUNTNUMBER]" doc:name="beneficiaryAccount" doc:id="41867752-3d81-4d21-b9da-b5cc3c6ba0c8" variableName="beneficiaryAccount" />
+										<choice doc:name="Validate Self Transfer" doc:id="13889b4d-b54e-43b9-82bb-a506f15f90c0">
+											<when expression="#[vars.fromAccount == vars.beneficiaryAccount]">
+												<ee:transform doc:name="Transform Message" doc:id="a88e34bc-9364-471f-866b-ffa86cff9227" >
+													<ee:message >
+														<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "FAILED",
+    message: "Source and beneficiary accounts cannot be the same."
+}]]></ee:set-payload>
+													</ee:message>
+												</ee:transform>
+											</when>
+											<otherwise >
+												<choice doc:name="Choice" doc:id="c59cad3b-7a42-4580-9e66-88ec9e89513c">
+					<when expression="#[(vars.beneficiaryStatus default '') != 'ACTIVE']">
+								<ee:transform doc:name="beneficiary account locked" doc:id="4984dda7-3960-4cbd-9921-637fb468a018">
+									<ee:message>
+										<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "FAILED",
+    message: "Beneficiary account is locked. Transaction cannot be processed."
+}]]></ee:set-payload>
+									</ee:message>
+								</ee:transform>
+							</when>
+							<otherwise>
+														<logger level="INFO" doc:name="Continue to balance check" doc:id="654fc2c6-7da3-446c-aa6e-9c30f74c7952" message="=============Continue to balance check=============" />
+														<set-variable value="#[payload[0].FULLNAME as String]" doc:name="receiverName" doc:id="deeae881-ad5d-42d4-8ec7-3a0d1f579584" variableName="receiverName" />
+										<set-variable value="#[payload[0].IFSC_CODE]" doc:name="IFSC_CODE" doc:id="31487687-9497-4905-8a1d-6d11c2065afb" variableName="IFSC_CODE" />
+										<set-variable value="#[payload[0].EMAIL as String]" doc:name="receiverEmail" doc:id="0c495216-3d0e-467d-8fc1-5a64fac8bd24" variableName="receiverEmail" />
+														<set-variable value="#[payload[0].ACCOUNTNUMBER as String]" doc:name="receiverAccount" doc:id="4c191cd8-be0a-485f-8492-f463e999c923" variableName="receiverAccount" />
+														<set-variable doc:name="receiverMobile" doc:id="c341487f-0b35-4a8e-9dd5-13b8a436bf5f" variableName="receiverMobile" value="#[payload[0].MOBILENUMBER as String]" />
+														<logger level="INFO" doc:name="Check Balance" doc:id="22f85678-9e26-4ad2-92ca-fe327daa41fd" message="===========Check Balance=============" />
+														<choice doc:name="Choice" doc:id="f3f3df30-5051-44ee-8b27-a006fae8595b">
+							<when expression="#[vars.sourceBalance &lt; vars.amount]">
+								<ee:transform doc:name="insufficient balance" doc:id="0af4c6c9-366f-4616-8b5f-6af8f0ea2957">
+									<ee:message>
+										<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	status:'FAILED',
+	message:'Insufficient balance.'
+}]]></ee:set-payload>
+									</ee:message>
+								</ee:transform>
+							
+</when>
+							<otherwise>
+								<snowflake:select doc:name="Check Daily Limit" doc:id="da761e87-f81f-4919-a2a8-1232c3faeb00" config-ref="Snowflake_Config">
+									<snowflake:sql><![CDATA[SELECT COALESCE(SUM(AMOUNT),0) AS TOTAL_AMOUNT
+FROM MONEY_TRANSFER_DETAILS
+WHERE FROMACCOUNT = :ACCOUNTNUMBER
+AND DATE(TRANSACTIONDATE) = CURRENT_DATE()]]></snowflake:sql>
+									<snowflake:input-parameters><![CDATA[#[{
+	"ACCOUNTNUMBER": vars.fromAccount
+}]]]></snowflake:input-parameters>
+								</snowflake:select>
+																<set-variable value="#[(payload[0].TOTAL_AMOUNT default 0) as Number]" doc:name="dailyTransferred" doc:id="430ea6f8-b569-443f-a564-f11b896a5e00" variableName="dailyTransferred" />
+																<choice doc:name="Daily Limit Validation" doc:id="854cfba1-9f7e-47bd-a48b-83c6c333eb25">
+									<when expression="#[(vars.dailyTransferred + vars.amount) &gt; 100000]">
+										<ee:transform doc:name="daily transfer limit reached" doc:id="427b550f-fdb2-421f-82b3-0eb619337e5b">
+											<ee:message>
+												<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "FAILED",
+    message: "Daily transfer limit exceeded."
+}]]></ee:set-payload>
+											</ee:message>
+										</ee:transform>
+									</when>
+									<otherwise>
+										<snowflake:select doc:name="Select" doc:id="3bc892cb-e566-4856-a8b5-555412871c97" config-ref="Snowflake_Config">
+											<snowflake:sql><![CDATA[SELECT COUNT(*) AS CNT
+FROM MONEY_TRANSFER_DETAILS
+WHERE TRANSACTIONID = :TRANSACTIONID]]></snowflake:sql>
+											<snowflake:input-parameters><![CDATA[#[{
+	"TRANSACTIONID": vars.transactionId
+}]]]></snowflake:input-parameters>
+										</snowflake:select>
+																		<choice doc:name="Duplicate Validation" doc:id="a4d5d5dc-03b3-4404-a59b-2524adec34ce">
+											<when expression="#[(payload[0].CNT default 0) &gt; 0]">
+												<ee:transform doc:name="duplicate transaction found" doc:id="a0ce1994-d9ad-4b10-8026-ece4a8285a3e">
+													<ee:message>
+														<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "FAILED",
+    message: "Duplicate transaction."
+}]]></ee:set-payload>
+													</ee:message>
+												</ee:transform>
+											</when>
+											<otherwise>
+												<logger level="INFO" doc:name="No duplicate transaction entiries not found " doc:id="0a3c3079-2e4f-4580-9496-5be502d35397" message="===========No duplicate transaction entiries not found ==========" />
+																<try doc:name="Try" doc:id="7331728a-758d-4dbc-8f29-237f5dd76abd" transactionalAction="ALWAYS_BEGIN">
+																					<logger level="INFO" doc:name="Debit" doc:id="42b16575-cb9f-465b-aaba-e1d12bc77583" message="===========Debit========" />
+																					<snowflake:update doc:name="Update debited amount in database" doc:id="dd270d0b-7e6c-4d2c-911c-d8c6e695918a" config-ref="Snowflake_Config" transactionalAction="ALWAYS_JOIN">
+									<snowflake:sql><![CDATA[UPDATE BANK_CUSTOMER_DATA
+SET BALANCE=BALANCE-:AMOUNT
+WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
+									<snowflake:input-parameters><![CDATA[#[{
+	AMOUNT: vars.amount,
+	ACCOUNTNUMBER: vars.fromAccount
+}]]]></snowflake:input-parameters>
+								</snowflake:update>
+																					<logger level="INFO" doc:name="Credit " doc:id="6aa06464-09a5-464c-82ac-75b578a76f16" message="============Credit ===============" />
+																					<snowflake:update doc:name="Update credited amount in database" doc:id="4fc9adf2-997a-42c3-be8f-5bfca67af7c1" config-ref="Snowflake_Config" transactionalAction="ALWAYS_JOIN">
+									<snowflake:sql><![CDATA[UPDATE BANK_CUSTOMER_DATA
+SET BALANCE=BALANCE+:AMOUNT
+WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
+									<snowflake:input-parameters><![CDATA[#[{
+	AMOUNT: vars.amount,
+	ACCOUNTNUMBER: vars.beneficiaryAccount
+}]]]></snowflake:input-parameters>
+								</snowflake:update>
+																					<logger level="INFO" doc:name=" Store Transaction" doc:id="170f2fae-9ed1-4665-aff2-7bc2bfe38ef7" message="=========== Store Transaction=========" />
+																					<snowflake:insert doc:name="Insert transactions history in database" doc:id="dc90dc6c-aead-4e19-bc89-80c39996e5f4" config-ref="Snowflake_Config" transactionalAction="ALWAYS_JOIN">
+									<snowflake:sql><![CDATA[INSERT INTO MONEY_TRANSFER_DETAILS
+(
+TRANSACTIONID,
+IFSC_CODE,
+FROMACCOUNT,
+BENEFICIARYACCOUNT,
+BENEFICIARYNAME,
+UPIID,
+TRANSFERMODE,
+AMOUNT,
+REMARKS,
+STATUS,
+TRANSACTIONDATE
+)
+VALUES
+(
+:TRANSACTIONID,
+:IFSC_CODE,
+:FROMACCOUNT,
+:BENEFICIARYACCOUNT,
+:BENEFICIARYNAME,
+:UPIID,
+'UPI',
+:AMOUNT,
+:REMARKS,
+'SUCCESS',
+CURRENT_TIMESTAMP()
+)]]></snowflake:sql>
+									<snowflake:input-parameters><![CDATA[#[{
+	TRANSACTIONID: vars.transactionId,
+	FROMACCOUNT: vars.fromAccount,
+	BENEFICIARYACCOUNT: vars.beneficiaryAccount,
+	BENEFICIARYNAME: vars.receiverName,
+	UPIID: vars.upiId,
+	AMOUNT: vars.amount,
+	REMARKS: vars.remarks,
+	IFSC_CODE: vars.IFSC_CODE
+}]]]></snowflake:input-parameters>
+								</snowflake:insert>
+																					<logger level="INFO" doc:name="Success Response" doc:id="ac58dfbd-e47e-4d32-8a51-2778cfe94dc9" message="=============Success Response==============" />
+																					<error-handler >
+																						<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="9c51c2b6-1b3e-4a76-9936-6341d5a4b3a4" type="ANY">
+																							<ee:transform doc:name="Transform Message" doc:id="15db6239-0e4a-417c-85fb-a146762bd893" >
+																								<ee:message >
+																									<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "FAILED",
+    message: "Transaction failed. Amount has not been debited."
+}]]></ee:set-payload>
+																								</ee:message>
+																							</ee:transform>
+																						</on-error-propagate>
+																					</error-handler>
+																				</try>
+																<logger level="INFO" doc:name="Before select database" doc:id="89ef8959-897d-4533-8eb4-e1cf28060eb3" message="#[write(payload,'application/json')]" />
+																				<set-variable value="#[vars.beneficiaryName]" doc:name="customerName" doc:id="0326daa9-3a6e-46cf-ab63-0a56f9ce4c94" variableName="customerName" />
+																				<scatter-gather doc:name="Scatter-Gather" doc:id="697b3b2c-08bb-406f-a19b-c6dfe9543b4c">
+									<route>
+										<logger level="INFO" doc:name="Before otp email sending to user" doc:id="3b3b290e-31de-4f3a-85ec-55b0bd5e200b" message="======Before email sending to user========" />
+																						<set-variable value="#[%dw 2.0&#10;output text/plain&#10;---&#10;&quot;&lt;!DOCTYPE html&gt;&#10;&lt;html&gt;&#10;&lt;head&gt;&#10;&lt;meta charset='UTF-8'&gt;&#10;&lt;title&gt;UPI Payment Received&lt;/title&gt;&#10;&lt;/head&gt;&#10;&#10;&lt;body&gt;&#10;&#10;&lt;h2&gt;Universal Banking&lt;/h2&gt;&#10;&#10;&lt;p&gt;Dear &lt;b&gt;&quot; ++ (vars.customerName default &quot;Customer&quot;) ++ &quot;&lt;/b&gt;,&lt;/p&gt;&#10;&#10;&lt;p&gt;&#10;    You have &lt;b&gt;received ₹ &quot; ++ ((vars.amount default 0) as String) ++ &quot;&lt;/b&gt;&#10;    successfully through UPI.&#10;&lt;/p&gt;&#10;&#10;&lt;p&gt;&#10;    The amount has been received from&#10;    &lt;b&gt;&quot; ++ (vars.senderName default &quot;Unknown Sender&quot;) ++ &quot;&lt;/b&gt;&#10;    &quot; ++&#10;    (if (vars.senderAccount? and vars.senderAccount != null)&#10;        &quot; (Account: &quot; ++ (vars.senderAccount as String) ++ &quot;)&quot;&#10;     else&#10;        &quot;&quot;) ++&#10;    &quot;.&#10;&lt;/p&gt;&#10;&#10;&lt;table border='1' cellspacing='0' cellpadding='8'&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;&lt;b&gt;Transaction ID&lt;/b&gt;&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.transactionId default &quot;-&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;&lt;b&gt;Received From&lt;/b&gt;&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.senderName default &quot;-&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;&lt;b&gt;Sender Account&lt;/b&gt;&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.senderAccount default &quot;-&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;&lt;b&gt;Receiver UPI ID&lt;/b&gt;&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.upiId default &quot;-&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;&lt;b&gt;Amount Received&lt;/b&gt;&lt;/td&gt;&#10;&lt;td&gt;₹ &quot; ++ ((vars.amount default 0) as String) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;&lt;b&gt;Remarks&lt;/b&gt;&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.remarks default &quot;-&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;&lt;b&gt;Status&lt;/b&gt;&lt;/td&gt;&#10;&lt;td&gt;SUCCESS&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;&lt;b&gt;Transaction Date&lt;/b&gt;&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ ((now()) as String {format:&quot;dd-MMM-yyyy hh:mm a&quot;}) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;/table&gt;&#10;&#10;&lt;p&gt;&#10;    The amount has been successfully credited to your account.&#10;&lt;/p&gt;&#10;&#10;&lt;p&gt;&#10;    Thank you for using &lt;b&gt;Universal Banking&lt;/b&gt;.&#10;&lt;/p&gt;&#10;&#10;&lt;/body&gt;&#10;&lt;/html&gt;&quot;]" doc:name="emailbody" doc:id="f96cead9-bdc5-4510-908f-ccc4ca10d3d5" variableName="emailbody" />
+																						<parse-template doc:name="Parse Template" doc:id="a0fd0164-3065-4237-9a5e-5f538a92f005">
+									<content>&lt;html&gt;
+&lt;head&gt;
+    &lt;style&gt;
+        body {
+            text-align: center;
+        }
+
+        table {
+            margin: 0 auto;
+            height: 20vh;
+            width: 40vh;
+        }
+
+        h1 {
+            color: green;
+        }
+        h6 {
+            color: red;
+        }
+    &lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+    &lt;h3&gt;#[vars.emailbody]&lt;/h3&gt;
+    
+&lt;/body&gt;
+&lt;/html&gt;
+</content>
+								</parse-template>
+										<try doc:name="Try" doc:id="eaa926f7-3121-464b-9434-28f7daf79a88">
+											<email:send doc:name="Bank upi payment detailes sent to the user" doc:id="c87c6c47-e56f-47ea-8361-2c3cb3c62f73" config-ref="Email_SMTP" fromAddress="narsingbeesetti006@gmail.com" subject='#["Universal-banking – UPI Payment Received | ₹" ++ ((vars.amount default 0) as String)]'>
+												<email:to-addresses>
+													<email:to-address value="#[vars.receiverEmail]" />
+													<email:to-address value="support.realbank@gmail.com" />
+												</email:to-addresses>
+												<email:body contentType="text/html">
+													<email:content><![CDATA[#[vars.emailbody]]]></email:content>
+												</email:body>
+											</email:send>
+											<set-variable value="SENT" doc:name="emailStatus" doc:id="f65c50bb-256d-4b7f-86df-a25fd10c4171" variableName="emailStatus" />
+											<set-variable value="null" doc:name="emailErrorNull" doc:id="619cc458-47e4-41c0-8d2a-f2478fbbe984" variableName="emailErrorNull" />
+																							<error-handler>
+												<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="a09fc712-34b2-4d6d-bdbd-c90f10649655">
+													<set-variable value="FAILED" doc:name="emailStatus" doc:id="accbd051-92a1-4082-ae31-bf6dd2f1a9ba" variableName="emailStatus" />
+																									<set-variable value="#[error.description default 'Email notification failed']" doc:name="emailError" doc:id="f7f31155-d866-478a-a7e6-926ad078229c" variableName="emailError" />
+												</on-error-continue>
+											</error-handler>
+										</try>
+									</route>
+									<route>
+										<logger level="INFO" doc:name="Before upi payment detailes send to whatsapp to respective user" doc:id="d8a6ff2e-5433-4d92-a858-3dc96c95cef5" message="=========Before upi payment detailes send to whatsapp to respective user========" />
+										<try doc:name="Try" doc:id="2d1aae6d-12ed-4015-96c9-19dd6032cbfa">
+											<logger level="INFO" doc:name="Logger" doc:id="4c4a709f-9fa2-4014-b8d6-3e30770770a1" message="'Payload = #[write(payload,&quot;application/json&quot;)]'" />
+																							<http:request method="POST" doc:name="Request send to whatsapp assistant" doc:id="705eb6b0-d11a-427a-88c8-eac36eeec9e8" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" sendCorrelationId="ALWAYS">
+												<http:body><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+    token: p("ultra.token"),
+    to: "91" ++ ((vars.receiverMobile default "") as String),
+
+    body:
+        "🏦 REAL BANK\n\n" ++
+
+        "💰 UPI Payment Received Successfully\n\n" ++
+
+        "Dear " ++
+        ((vars.customerName default "Customer") as String) ++
+        ",\n\n" ++
+
+        "You have received ₹" ++
+        ((vars.amount default 0) as String) ++
+        " successfully through UPI.\n\n" ++
+
+        "📌 Transaction Details\n\n" ++
+
+        "Transaction ID : " ++
+        ((vars.transactionId default "-") as String) ++
+        "\n" ++
+
+        "Received From : " ++
+        ((vars.senderName default "-") as String) ++
+        "\n" ++
+
+        "Sender Account : " ++
+        ((vars.senderAccount default "-") as String) ++
+        "\n" ++
+
+        "Your UPI ID : " ++
+        ((vars.upiId default "-") as String) ++
+        "\n" ++
+
+        "Amount Received : ₹" ++
+        ((vars.amount default 0) as String) ++
+        "\n" ++
+
+        "Remarks : " ++
+        ((vars.remarks default "-") as String) ++
+        "\n" ++
+
+        "Payment Mode : UPI" ++
+        "\n\n" ++
+
+        "Status : SUCCESS ✅" ++
+        "\n\n" ++
+
+        "The amount has been successfully credited to your account.\n\n" ++
+
+        "Thank you for banking with Real Bank. 🏦"
+}]]]></http:body>
+												<http:query-params><![CDATA[#[output application/json
+---
+{
+	token : "s4gyjlv0audzesjd"
+}]]]></http:query-params>
+											</http:request>
+																							<set-variable value="SENT" doc:name="whatsappStatus" doc:id="635b23ce-e342-44cb-bfea-0d653276e9aa" variableName="whatsappStatus" />
+											<set-variable value="null" doc:name="whatsappError" doc:id="bcb49de2-aea7-4c4c-b08c-3535ef39e2a6" variableName="whatsappError" />
+											<error-handler>
+												<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="bdd5da36-7165-403c-a1aa-b1ae42317158">
+													<set-variable value="FAILED" doc:name="whatsappStatus" doc:id="95b0768c-8fe9-456b-b4dc-c6439c82ee5c" variableName="whatsappStatus" />
+													<set-variable value="#[error.description default 'WhatsApp notification failed']" doc:name="whatsappError" doc:id="bff518ee-2318-4afe-8c32-2021c246c475" variableName="whatsappError" />
+												</on-error-continue>
+											</error-handler>
+										</try>
+										<logger level="INFO" doc:name="UltraMsg Response" doc:id="341c760d-a8be-464c-96a6-91621607ca12" message="#[write(payload,'application/json')]" />
+									</route>
+																					<route >
+																						<logger level="INFO" doc:name="before upi payment sends to the senders whatsapp" doc:id="cfef0a46-1f74-4867-bbaa-07c14bef1ef4" message="===========before upi payment sends to the senders whatsapp==========="/>
+																						<try doc:name="Try" doc:id="1d1a6067-6f79-400b-bf81-1da10e410484" >
+																							<logger level="INFO" doc:name="Logger" doc:id="351ee81b-1ba5-4b1b-b3a1-2502121ade34" message="'Payload = #[write(payload,&quot;application/json&quot;)]'" />
+																							<http:request method="POST" doc:name="Request send to whatsapp assistant" doc:id="28789a15-465d-41d1-ab9e-8bf428b3e296" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" sendCorrelationId="ALWAYS" >
+																								<http:body ><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+    token: p("ultra.token"),
+    to: "91" ++ ((vars.senderMobile default "") as String),
+
+    body:
+        "🏦 REAL BANK\n\n" ++
+
+        "💸 UPI Payment Successful\n\n" ++
+
+        "Dear " ++
+        ((vars.senderName default "Customer") as String) ++
+        ",\n\n" ++
+
+        "Your UPI payment of ₹" ++
+        ((vars.amount default 0) as String) ++
+        " has been successfully sent.\n\n" ++
+
+        "📌 Transaction Details\n\n" ++
+
+        "Transaction ID : " ++
+        ((vars.transactionId default "-") as String) ++
+        "\n" ++
+
+        "Sent To : " ++
+        ((vars.customerName default "-") as String) ++
+        "\n" ++
+
+        "Receiver UPI ID : " ++
+        ((vars.upiId default "-") as String) ++
+        "\n" ++
+
+        "Amount Debited : ₹" ++
+        ((vars.amount default 0) as String) ++
+        "\n" ++
+
+        "Remarks : " ++
+        ((vars.remarks default "-") as String) ++
+        "\n" ++
+
+        "Payment Mode : UPI" ++
+        "\n\n" ++
+
+        "Status : SUCCESS ✅" ++
+        "\n\n" ++
+
+        "₹" ++
+        ((vars.amount default 0) as String) ++
+        " has been debited from your account.\n\n" ++
+
+        "Thank you for banking with Real Bank. 🏦"
+}]]]></http:body>
+																								<http:query-params ><![CDATA[#[output application/json
+---
+{
+	token : "s4gyjlv0audzesjd"
+}]]]></http:query-params>
+																							</http:request>
+																							<set-variable value="SENT" doc:name="whatsappStatus" doc:id="987593e5-6bfd-4838-8a76-ca9ba503c0fe" variableName="whatsappStatus" />
+																							<set-variable value="null" doc:name="whatsappError" doc:id="73f738ad-1e45-41d4-b268-699ab287bbb3" variableName="whatsappError" />
+																							<error-handler >
+																								<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="25e82d67-fe49-404b-9b1e-f2f99940c468" >
+																									<set-variable value="FAILED" doc:name="whatsappStatus" doc:id="81eb4071-8dcd-481f-b469-96cb705377e5" variableName="whatsappStatus" />
+																									<set-variable value="#[error.description default 'WhatsApp notification failed']" doc:name="whatsappError" doc:id="f964bdc1-730d-4942-b8fc-cd9ea055bbd5" variableName="whatsappError" />
+																								</on-error-continue>
+																							</error-handler>
+																						</try>
+																						<logger level="INFO" doc:name="UltraMsg Response" doc:id="8513331e-1ba1-4f99-9516-ae7578e143c6" message="#[write(payload,'application/json')]" />
+																					</route>
+																					<route >
+																						<logger level="INFO" doc:name="before upi payment sends to the senders email" doc:id="ed1a20fa-c36a-4d6c-8cb8-3358facac2d3" message="==========before upi payment sends to the senders email========="/>
+																						<set-variable value="#[%dw 2.0&#10;output text/plain&#10;---&#10;&quot;&lt;!DOCTYPE html&gt;&#10;&lt;html&gt;&#10;&lt;head&gt;&#10;&lt;meta charset='UTF-8'&gt;&#10;&lt;title&gt;UPI Payment Successful&lt;/title&gt;&#10;&lt;/head&gt;&#10;&#10;&lt;body&gt;&#10;&#10;&lt;h2&gt;REAL BANK&lt;/h2&gt;&#10;&#10;&lt;p&gt;Dear &lt;b&gt;&quot; ++ (vars.senderName default &quot;Customer&quot;) ++ &quot;&lt;/b&gt;,&lt;/p&gt;&#10;&#10;&lt;p&gt;&#10;Your UPI payment of&#10;&lt;b&gt;₹&quot; ++ ((vars.amount default 0) as String) ++ &quot;&lt;/b&gt;&#10;has been successfully completed.&#10;&lt;/p&gt;&#10;&#10;&lt;table border='1' cellspacing='0' cellpadding='8'&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;&lt;b&gt;Transaction ID&lt;/b&gt;&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.transactionId default &quot;-&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;&lt;b&gt;Sent To&lt;/b&gt;&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.receiverName default &quot;-&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;&lt;b&gt;Receiver UPI ID&lt;/b&gt;&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.upiId default &quot;-&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;&lt;b&gt;Amount Debited&lt;/b&gt;&lt;/td&gt;&#10;&lt;td&gt;₹&quot; ++ ((vars.amount default 0) as String) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;&lt;b&gt;Remarks&lt;/b&gt;&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.remarks default &quot;-&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;&lt;b&gt;Payment Mode&lt;/b&gt;&lt;/td&gt;&#10;&lt;td&gt;UPI&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;&lt;b&gt;Status&lt;/b&gt;&lt;/td&gt;&#10;&lt;td&gt;SUCCESS&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;&lt;b&gt;Transaction Date&lt;/b&gt;&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ ((now()) as String {format:&quot;dd-MMM-yyyy hh:mm a&quot;}) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;/table&gt;&#10;&#10;&lt;p&gt;&#10;&lt;b&gt;₹&quot; ++ ((vars.amount default 0) as String) ++&#10;&quot;&lt;/b&gt; has been debited from your account.&#10;&lt;/p&gt;&#10;&#10;&lt;p&gt;Thank you for banking with &lt;b&gt;REAL BANK&lt;/b&gt;. 🏦&lt;/p&gt;&#10;&#10;&lt;/body&gt;&#10;&lt;/html&gt;&quot;]" doc:name="emailbody" doc:id="35416863-6c60-4d10-9af1-06619ed35867" variableName="emailbody" />
+																						<parse-template doc:name="Parse Template" doc:id="adc49c38-1697-4ce4-a0f9-680ac508b0b8" >
+																							<content >&lt;html&gt;
+&lt;head&gt;
+    &lt;style&gt;
+        body {
+            text-align: center;
+        }
+
+        table {
+            margin: 0 auto;
+            height: 20vh;
+            width: 40vh;
+        }
+
+        h1 {
+            color: green;
+        }
+        h6 {
+            color: red;
+        }
+    &lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+    &lt;h3&gt;#[vars.emailbody]&lt;/h3&gt;
+    
+&lt;/body&gt;
+&lt;/html&gt;
+</content>
+																						</parse-template>
+																						<try doc:name="Try" doc:id="5f201660-86bc-4b5e-a71c-6d59d6de6ad0" >
+																							<email:send doc:name="Bank  upi payment detailes sent to the user" doc:id="1df7863c-2671-4beb-8441-7d5f7b3e0165" config-ref="Email_SMTP" fromAddress="narsingbeesetti006@gmail.com" subject='#["Universal-banking – UPI Payment Successful | ₹" ++ ((vars.amount default 0) as String)]' >
+																								<email:to-addresses >
+																									<email:to-address value="#[vars.senderEmail]" />
+																									<email:to-address value="support.realbank@gmail.com" />
+																								</email:to-addresses>
+																								<email:body contentType="text/html" >
+																									<email:content ><![CDATA[#[vars.emailbody]]]></email:content>
+																								</email:body>
+																							</email:send>
+																							<set-variable value="SENT" doc:name="emailStatus" doc:id="dd2deee7-8c82-47ff-ba10-7303b4e5b6e8" variableName="emailStatus" />
+																							<set-variable value="null" doc:name="emailErrorNull" doc:id="acc91496-8911-482d-bc6c-70bb0862520a" variableName="emailErrorNull" />
+																							<error-handler >
+																								<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="2361f02f-fdb2-4441-b6fd-8afc3b465699" >
+																									<set-variable value="FAILED" doc:name="emailStatus" doc:id="725f27b3-ac1c-4082-b052-e60a11250cee" variableName="emailStatus" />
+																									<set-variable value="#[error.description default 'Email notification failed']" doc:name="emailError" doc:id="fd0a0cf5-f8b0-4cbc-a437-3647bfdfb897" variableName="emailError" />
+																								</on-error-continue>
+																							</error-handler>
+																						</try>
+																					</route>
+								</scatter-gather>
+											</otherwise>
+										</choice>
+									</otherwise>
+								</choice>
+								<ee:transform doc:name="output" doc:id="ebeacfce-8c06-48da-996e-4d586e13d336">
+									<ee:message>
+										<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "SUCCESS",
+    message: "UPI payment completed successfully.",
+    transaction: {
+        transactionId: vars.transactionId,
+        sender: {
+            name: vars.senderName,
+            accountNumber: vars.senderAccount
+        },
+        receiver: {
+            name: vars.receiverName,
+            accountNumber: vars.receiverAccount,
+            upiId: vars.upiId
+        },
+        amount: vars.amount,
+        remarks: vars.remarks,
+        paymentMode: "UPI",
+        transactionDate: now() as String {
+            format: "dd-MMM-yyyy hh:mm a"
+        },
+        transactionStatus: "SUCCESS"
+    },
+    notification: {
+        senderEmail: vars.senderEmailStatus default "SENT",
+        senderWhatsApp: vars.senderWhatsAppStatus default "SENT",
+        receiverEmail: vars.receiverEmailStatus default "SENT",
+        receiverWhatsApp: vars.receiverWhatsAppStatus default "SENT"
+    }
+}]]></ee:set-payload>
+									</ee:message>
+								</ee:transform>
+								<logger level="INFO" doc:name="End UPI money transfer" doc:id="31078c6c-117a-4128-a6ef-02fbfb39ae50" message='===== End UPI money transfer====="' />
+							
+</otherwise>
+						</choice>
+							</otherwise>
+				</choice>
+											</otherwise>
+										</choice>
+					
+</otherwise>
+				</choice>
+							</otherwise>
+						</choice>
+			
+</otherwise>
+		</choice>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="UPI End flow" doc:id="f0e81ab2-40f0-4962-b23d-256ddd1543cd" message="#[payload]"/>
+    </flow>
+	
+	
+	
+	
+	
+	
+	</mule>

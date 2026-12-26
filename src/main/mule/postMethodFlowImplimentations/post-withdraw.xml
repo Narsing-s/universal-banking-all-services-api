@@ -1,0 +1,303 @@
+
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:sns="http://www.mulesoft.org/schema/mule/sns"
+	xmlns:snowflake="http://www.mulesoft.org/schema/mule/snowflake"
+	xmlns:email="http://www.mulesoft.org/schema/mule/email"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd
+http://www.mulesoft.org/schema/mule/sns http://www.mulesoft.org/schema/mule/sns/current/mule-sns.xsd">
+	
+	<flow name="post:\accounts\(accountNumber)\withdraw:application\json:universal-banking-all-services-sapi-config">
+		<logger level="INFO" doc:name="Withdraw flow started" doc:id="5e62a4e3-3cef-454d-aadb-0dded0ea159b" message="-----------------------------Withdraw Flow triggred----------------------------" />
+		<set-variable value="#[attributes.uriParams.accountNumber]" doc:name="accountNumber for the respective user" doc:id="3b7becd6-5df6-4000-8783-361cfff67766" variableName="accountNumber" />
+		<set-variable value="#[(payload.amount default 0) as Number]" doc:name="amount requested by user" doc:id="3e40ac3e-f7e3-4ade-a644-6b924a30375f" variableName="amount" />
+		<snowflake:select doc:name="Verify account exist or not" doc:id="23f8f75f-3e80-4a64-9aed-fb58c3a477b4" config-ref="Snowflake_Config">
+			<snowflake:sql ><![CDATA[select * from bank_customer_data where accountNumber = :accountNumber]]></snowflake:sql>
+			<snowflake:input-parameters ><![CDATA[#[{
+  "accountNumber": vars.accountNumber
+  }]]]></snowflake:input-parameters>
+		</snowflake:select>
+		<set-variable value="#[payload.BALANCE[0]]" doc:name="total balance available in the bank" doc:id="1329684f-ccac-4313-a4c8-e4a03cc4810a" variableName="balance" />
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;var inp = []&#10;---&#10;inp&lt;&lt;payload reduce ((item, accumulator) -&gt; item)]" doc:name="inputpayload which is reuqted data send by user" doc:id="94bf0f3d-445d-4416-89ec-df1900809d29" variableName="inputpayload" />
+		<choice doc:name="Choice" doc:id="dca328ae-8732-41b3-bbc6-d3f800d02e22" >
+			<when expression="#[sizeOf(payload) &gt; 0]" >
+				<logger level="INFO" doc:name="record found with the requested user data before update database" doc:id="ee874543-6fc4-4093-9052-356042b74f84" message="---------------------------------record found with the requested user data before update database-------------------------------" />
+				<set-variable value="#[payload.EMAIL[0]]" doc:name="email of the user" doc:id="c5d074f6-32c3-40d4-a7af-a0165f96ddc7" variableName="email" />
+				<logger level="INFO" doc:name="Before Update" doc:id="3df4583a-76b9-4cd3-8abc-cc45d25b4c46" message="------------------Before Update withdraw Flow-------------" />
+				<set-variable value="#[%dw 2.0&#10;output application/java&#10;&#10;var currentBalance = (vars.balance default 0) as Number&#10;var withdrawAmount = (vars.amount default 0) as Number&#10;var remainingBalance = currentBalance - withdrawAmount&#10;&#10;---&#10;{&#10;    balance: remainingBalance,&#10;    amount: withdrawAmount,&#10;    accountNumber: vars.accountNumber&#10;}]" doc:name="leftBalance mapping " doc:id="2ba0173a-7a19-49ae-b4e9-44286ab30d5e" variableName="leftBalance" />
+				<set-variable value="#[vars.leftBalance.balance]" doc:name="leftbalances" doc:id="3d0a3a8a-f44f-4680-bf54-daf183238345" variableName="leftbalances" />
+				<choice doc:name="Choice" doc:id="44509d53-bcb8-495a-9e46-51fccefee02c" >
+					<when expression="#[vars.leftBalance.balance  &gt;= 0]" >
+						<logger level="INFO" doc:name="Inside balance choice router" doc:id="5923162a-ed53-4bcd-b2dd-5244b575cd1d" message="=======Sufficient Balance=======Inside balance choice router===========" />
+						<snowflake:update doc:name="Update account data after money withdraw" doc:id="31263e8c-2e36-485c-8b7b-1a5125963592" config-ref="Snowflake_Config" >
+							<snowflake:sql ><![CDATA[UPDATE MYDATABASE.PUBLIC.BANK_CUSTOMER_DATA
+SET
+    BALANCE = :balance,
+
+    TRANSACTIONS = ARRAY_APPEND(
+        COALESCE(TRANSACTIONS, ARRAY_CONSTRUCT()),
+        OBJECT_CONSTRUCT(
+            'accountNumber', ACCOUNTNUMBER,
+            'transactionType', 'WITHDRAW',
+            'amount', :amount,
+            'balanceAfterTransaction', :balance,
+            'timestamp', CURRENT_TIMESTAMP()
+        )
+    ),
+
+    LAST_TRANSACTION_DATE = CURRENT_TIMESTAMP()
+
+WHERE ACCOUNTNUMBER = :accountNumber;]]></snowflake:sql>
+							<snowflake:input-parameters ><![CDATA[#[%dw 2.0
+output application/java
+---
+{
+	balance: vars.leftBalance.balance as String,
+	amount: vars.amount,
+	accountNumber: vars.accountNumber,
+}]]]></snowflake:input-parameters>
+						</snowflake:update>
+						<logger level="INFO" doc:name="After Update" doc:id="0a1defe7-db8d-4ffe-8187-9029a92abf8e" message="-------------------------After Update withdraw Flow-----------------" />
+						<choice doc:name="checking the withdraw amount updated or not" doc:id="4389e17e-c4b8-4b0b-a3bd-05de73204720" >
+							<when expression="#[((payload.updateCount default payload.affectedRows default 0) as Number) &gt; 0]" >
+								<logger level="INFO" doc:name="Before send an email" doc:id="e3fe0300-3b7c-4ac0-9879-3e04b0e327cd" message="--------------------------------------------Before send an email--------------------------------------#[payload]" />
+								<snowflake:select doc:name="retrive data" doc:id="5b5a117c-d9b2-4be9-8121-c99a3285a56d" config-ref="Snowflake_Config" >
+									<snowflake:sql ><![CDATA[SELECT *
+FROM BANK_CUSTOMER_DATA
+WHERE ACCOUNTNUMBER = :accountNumber;]]></snowflake:sql>
+									<snowflake:input-parameters ><![CDATA[#[{
+	"accountNumber": vars.accountNumber
+}]]]></snowflake:input-parameters>
+								</snowflake:select>
+								<set-variable value="#[vars.db[0].BALANCE default 0]" doc:name="BALANCE" doc:id="9c61d2bb-64e8-4644-9267-0e2d4682b585" variableName="BALANCE" />
+								<set-variable value="#[vars.db[0].BANKNAME default '']" doc:name="BANKNAME" doc:id="f28074ee-c0bf-417e-8926-99672d40384b" variableName="BANKNAME" />
+								<set-variable value='#["TXN-" ++ (now() as String {format: "yyyyMMddHHmmss"})]' doc:name="transactionId" doc:id="41be69d7-39e4-443a-ba06-e28ee2264271" variableName="transactionId" />
+								<scatter-gather doc:name="Scatter-Gather" doc:id="df1552a2-35d2-4a80-a47c-87c188ef0fd3" >
+									<route >
+										<set-variable value="#[%dw 2.0&#10;output application/java&#10;&#10;var record = vars.db[0] default {}&#10;&#10;---&#10;&quot;&lt;!DOCTYPE html&gt;&#10;&lt;html&gt;&#10;&#10;&lt;head&gt;&#10;&#10;&lt;meta charset='UTF-8'/&gt;&#10;&#10;&lt;title&gt;Withdrawal Successful&lt;/title&gt;&#10;&#10;&lt;style&gt;&#10;&#10;body{&#10;margin:0;&#10;padding:0;&#10;background:#eef3f8;&#10;font-family:Segoe UI,Arial,sans-serif;&#10;}&#10;&#10;.container{&#10;width:700px;&#10;margin:30px auto;&#10;background:#fff;&#10;border-radius:15px;&#10;overflow:hidden;&#10;box-shadow:0 8px 30px rgba(0,0,0,.15);&#10;}&#10;&#10;.header{&#10;background:linear-gradient(135deg,#003366,#0059b3);&#10;padding:35px;&#10;text-align:center;&#10;color:#fff;&#10;}&#10;&#10;.header h1{&#10;margin:0;&#10;font-size:32px;&#10;}&#10;&#10;.header p{&#10;margin-top:8px;&#10;font-size:14px;&#10;}&#10;&#10;.success{&#10;padding:35px;&#10;text-align:center;&#10;}&#10;&#10;.success h2{&#10;color:#dc2626;&#10;margin-top:15px;&#10;}&#10;&#10;.circle{&#10;width:90px;&#10;height:90px;&#10;line-height:90px;&#10;border-radius:50%;&#10;background:#ef4444;&#10;color:white;&#10;font-size:45px;&#10;margin:auto;&#10;}&#10;&#10;.card{&#10;margin:25px;&#10;border:1px solid #ddd;&#10;border-radius:12px;&#10;overflow:hidden;&#10;}&#10;&#10;.card-title{&#10;background:#003366;&#10;color:white;&#10;padding:16px;&#10;font-size:20px;&#10;font-weight:bold;&#10;}&#10;&#10;table{&#10;width:100%;&#10;border-collapse:collapse;&#10;}&#10;&#10;td{&#10;padding:15px;&#10;border-bottom:1px solid #eee;&#10;}&#10;&#10;td:first-child{&#10;font-weight:bold;&#10;background:#fafafa;&#10;width:40%;&#10;}&#10;&#10;.amount{&#10;color:#dc2626;&#10;font-size:22px;&#10;font-weight:bold;&#10;}&#10;&#10;.balance{&#10;color:#16a34a;&#10;font-size:22px;&#10;font-weight:bold;&#10;}&#10;&#10;.status{&#10;display:inline-block;&#10;padding:6px 15px;&#10;background:#d1fae5;&#10;color:#15803d;&#10;border-radius:25px;&#10;font-weight:bold;&#10;}&#10;&#10;.notice{&#10;margin:25px;&#10;background:#fff7ed;&#10;border-left:5px solid orange;&#10;padding:20px;&#10;border-radius:8px;&#10;line-height:28px;&#10;}&#10;&#10;.footer{&#10;background:#003366;&#10;color:white;&#10;text-align:center;&#10;padding:30px;&#10;font-size:13px;&#10;line-height:24px;&#10;}&#10;&#10;&lt;/style&gt;&#10;&#10;&lt;/head&gt;&#10;&#10;&lt;body&gt;&#10;&#10;&lt;div class='container'&gt;&#10;&#10;&lt;div class='header'&gt;&#10;&#10;&lt;h1&gt;🏦 &quot; ++ (record.BANKNAME default &quot;REAL BANK&quot;) ++ &quot;&lt;/h1&gt;&#10;&#10;&lt;p&gt;Secure • Trusted • Digital Banking&lt;/p&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='success'&gt;&#10;&#10;&lt;div class='circle'&gt;⬇&lt;/div&gt;&#10;&#10;&lt;h2&gt;Withdrawal Successful&lt;/h2&gt;&#10;&#10;&lt;p&gt;Your withdrawal transaction has been completed successfully.&lt;/p&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='card'&gt;&#10;&#10;&lt;div class='card-title'&gt;&#10;&#10;Transaction Summary&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;table&gt;&#10;&#10;&lt;tr&gt;&#10;&#10;&lt;td&gt;Customer Name&lt;/td&gt;&#10;&#10;&lt;td&gt;&quot; ++ (vars.inputpayload.FULLNAME[0] default &quot;N/A&quot;) ++ &quot;&lt;/td&gt;&#10;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&#10;&lt;td&gt;Account Number&lt;/td&gt;&#10;&#10;&lt;td&gt;&quot; ++ (record.ACCOUNTNUMBER default vars.accountNumber) ++ &quot;&lt;/td&gt;&#10;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&#10;&lt;td&gt;Transaction ID&lt;/td&gt;&#10;&#10;&lt;td&gt;&quot; ++ vars.transactionId ++ &quot;&lt;/td&gt;&#10;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&#10;&lt;td&gt;Transaction Type&lt;/td&gt;&#10;&#10;&lt;td&gt;WITHDRAW&lt;/td&gt;&#10;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&#10;&lt;td&gt;Amount Debited&lt;/td&gt;&#10;&#10;&lt;td class='amount'&gt;₹ &quot; ++ ((vars.amount default 0) as String) ++ &quot;&lt;/td&gt;&#10;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&#10;&lt;td&gt;Available Balance&lt;/td&gt;&#10;&#10;&lt;td class='balance'&gt;₹ &quot; ++ ((vars.leftbalances default 0) as String) ++ &quot;&lt;/td&gt;&#10;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&#10;&lt;td&gt;Date &amp; Time&lt;/td&gt;&#10;&#10;&lt;td&gt;&quot; ++ ((now()) as String {format:'dd MMM yyyy hh:mm:ss a'}) ++ &quot;&lt;/td&gt;&#10;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&#10;&lt;td&gt;Status&lt;/td&gt;&#10;&#10;&lt;td&gt;&lt;span class='status'&gt;SUCCESS&lt;/span&gt;&lt;/td&gt;&#10;&#10;&lt;/tr&gt;&#10;&#10;&lt;/table&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='notice'&gt;&#10;&#10;&lt;b&gt;Security Tips&lt;/b&gt;&#10;&#10;&lt;ul&gt;&#10;&#10;&lt;li&gt;Never share your OTP.&lt;/li&gt;&#10;&#10;&lt;li&gt;Never disclose your ATM PIN.&lt;/li&gt;&#10;&#10;&lt;li&gt;Report suspicious transactions immediately.&lt;/li&gt;&#10;&#10;&lt;li&gt;Enable SMS and Email Alerts.&lt;/li&gt;&#10;&#10;&lt;/ul&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='footer'&gt;&#10;&#10;&lt;b&gt;Real Bank&lt;/b&gt;&lt;br/&gt;&#10;&#10;Customer Care : +91 9494207062&lt;br/&gt;&#10;&#10;support@realbank.com&lt;br/&gt;&lt;br/&gt;&#10;&#10;© 2026 Real Bank. All Rights Reserved.&lt;br/&gt;&#10;&#10;This is a system generated email.&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/body&gt;&#10;&#10;&lt;/html&gt;&quot;]" doc:name="emailBody" doc:id="0fa059e4-6500-420e-9177-de307ddbd19c" variableName="emailBody" />
+										<parse-template doc:name="Parse Template" doc:id="0e422cba-2a37-4f4b-8dc1-9d9ca7a46913" >
+											<content >&lt;html&gt;
+&lt;head&gt;
+    &lt;style&gt;
+        body {
+            text-align: center;
+        }
+
+        table {
+            margin: 0 auto;
+            height: 20vh;
+            width: 40vh;
+        }
+
+        h1 {
+            color: green;
+        }
+        h6 {
+            color: red;
+        }
+    &lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+    &lt;h3&gt;#[vars.emailBody]&lt;/h3&gt;
+    
+&lt;/body&gt;
+&lt;/html&gt;
+</content>
+										</parse-template>
+										<email:send doc:name="Email Send deposit amount" doc:id="4add817a-2688-40b1-808c-4913c28137e1" config-ref="Email_SMTP" fromAddress="narsingbeesetti006@gmail.com" subject='#["Amount Withdraw is successful Today! " ++ vars.BANKNAME]' >
+											<email:to-addresses >
+												<email:to-address value="#[vars.inputpayload.EMAIL[0]]" />
+												<email:to-address value="support.realbank@gmail.com" />
+											</email:to-addresses>
+											<email:body contentType="text/html" />
+										</email:send>
+										<logger level="INFO" doc:name="email sent successfully" doc:id="59113c38-7f57-400a-b485-0a3f07bea4fe" message="----------------------------------------email sent successfully-----------------------------------------" />
+									</route>
+									<route >
+										<set-variable value="#[vars.inputpayload.MOBILENUMBER[0] as String]" doc:name="mobileNumber" doc:id="756a1162-035b-4857-8dfd-861d1163a482" variableName="mobileNumber" />
+										<set-variable value="+16293308622" doc:name="fromaddress" doc:id="5b12e8d2-8316-4614-b0cf-eebbbe945db3" variableName="fromaddress" />
+										<scatter-gather doc:name="Scatter-Gather" doc:id="1383702f-1e4f-430b-bd98-eadc1b5f9174" >
+											<route >
+												<logger level="INFO" doc:name="Before Ultramsg service" doc:id="527bee4b-df03-49c6-8834-e0b650a8203a" message="===========Before Ultramsg service===========" />
+												<http:request method="POST" doc:name="Request send to the ultramsg services and message sent to the respective users" doc:id="d098f3ff-3660-42f9-9a96-e0d44a8dcd89" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" >
+													<http:body ><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+var record = vars.db[0] default {}
+---
+{
+    token: vars.token,
+    to: vars.mobileNumber,
+    body:
+        "🏦 *" ++ (record.BANKNAME default "Real Bank") ++ "*\n\n" ++
+        "💸 *Withdrawal Successful*\n\n" ++
+        "Dear *" ++ (record.FULLNAME default "Customer") ++ "*,\n\n" ++
+        "Your withdrawal transaction has been completed successfully.\n\n" ++
+        "📄 *Transaction Details*\n" ++
+        "━━━━━━━━━━━━━━━\n" ++
+        "💳 Account : " ++ ((record.ACCOUNTNUMBER default vars.accountNumber) as String) ++ "\n" ++
+        "🆔 Transaction ID : " ++ (vars.transactionId as String) ++ "\n" ++
+        "💸 Amount Debited : ₹" ++ ((vars.amount default 0) as String) ++ "\n" ++
+        "🏦 Available Balance : ₹" ++ ((record.BALANCE default 0) as String) ++ "\n" ++
+        "📅 Date : " ++ ((now()) as String {format:"dd-MMM-yyyy hh:mm a"}) ++ "\n" ++
+        "✅ Status : SUCCESS\n\n" ++
+        "If you did not authorize this transaction, contact our customer care immediately.\n\n" ++
+        "🔒 Never share your OTP or ATM PIN with anyone.\n\n" ++
+        "Regards,\n" ++
+        "*Customer Relationship Team*"
+}]]]></http:body>
+													<http:query-params ><![CDATA[#[output application/json
+---
+{
+	token : "s4gyjlv0audzesjd"
+}]]]></http:query-params>
+												</http:request>
+												<logger level="INFO" doc:name="UltraMsg Response" doc:id="b0eed42a-50bd-4896-8d53-805de92daa75" message="#[write(payload,'application/json')]" />
+											</route>
+											<route >
+												<logger level="INFO" doc:name="Before AWS SNS connector" doc:id="648bf596-4beb-4b80-82b6-4aa64ff41684" message="=============Before AWS SNS connector==========" />
+												<sns:publish doc:name="publish messages into the sns services and send mesg to the respective users" doc:id="7839f236-cea4-4a33-a2b9-576134439681" config-ref="Amazon_SNS_configuration" phoneNumber='#["+91" ++ (vars.mobileNumber as String)]'>
+													<sns:message ><![CDATA[#[%dw 2.0
+output application/java
+
+var record = vars.db[0] default {}
+
+---
+"🏦 " ++ (record.BANKNAME default "Real Bank") ++ "\n\n" ++
+"💸 WITHDRAWAL SUCCESSFUL\n\n" ++
+"Dear " ++ (record.FULLNAME default "Customer") ++ ",\n\n" ++
+"Your withdrawal transaction has been completed successfully.\n\n" ++
+"Transaction Details\n" ++
+"------------------------------\n" ++
+"Account Number : " ++ ((record.ACCOUNTNUMBER default vars.accountNumber) as String) ++ "\n" ++
+"Transaction ID : " ++ (vars.transactionId as String) ++ "\n" ++
+"Amount Debited : ₹" ++ ((vars.amount default 0) as String) ++ "\n" ++
+"Available Balance : ₹" ++ ((record.BALANCE default 0) as String) ++ "\n" ++
+"Date & Time : " ++ ((now()) as String {format:"dd-MMM-yyyy hh:mm a"}) ++ "\n" ++
+"Status : SUCCESS\n\n" ++
+"If you did not authorize this transaction, please contact our customer care immediately.\n\n" ++
+"Security Tip: Never share your OTP, ATM PIN or CVV with anyone.\n\n" ++
+"Regards,\n" ++
+"Customer Relationship Team\n" ++
+(record.BANKNAME default "Real Bank")]]]></sns:message>
+												</sns:publish>
+												<logger level="INFO" doc:name="SNS Response" doc:id="6731a96c-d14c-4eba-9b7b-30dd8f37fa17" message="#[payload]" />
+											</route>
+											<route >
+												<logger level="INFO" doc:name="Befrore twilio message services" doc:id="25456060-0ebe-48fb-9922-c1533e332b2c" message="=============Befrore exotel message services=======" />
+												<http:request method="POST" doc:name="Request send to the twilio services to send messges to the respective users" doc:id="fda4a958-5af6-4d6d-b5bd-111e225dd8c7" config-ref="HTTP_Request_configuration2" path="/2010-04-01/Accounts/${twilio.accountSid}/Messages.json" >
+													<http:body ><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+    From: vars.fromaddress,
+    To: "+91" ++ (vars.mobileNumber as String),
+    Body:
+        "Withdrawal Successful\n\n" ++
+        "Dear " ++ vars.db.FULLNAME[0]++ ",\n" ++
+        "Amount: ₹" ++ (vars.amount as String) ++ "\n" ++
+        "Available Balance: ₹" ++ (vars.balance as String) ++ "\n" ++
+        "Txn ID: " ++ vars.transactionId
+}]]]></http:body>
+												</http:request>
+												<logger level="INFO" doc:name="After twilio message services response" doc:id="1d6d3c63-6b8f-4205-871c-22e576530078" message="=============After exotel message services response===========" />
+											</route>
+										</scatter-gather>
+									</route>
+								</scatter-gather>
+								<ee:transform doc:name="output" doc:id="876b3237-79cc-4e59-b378-fa300c983b29" >
+									<ee:message >
+										<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "Success",
+    statusCode: 200,
+    message: "Amount debited successfully for Account Number - " ++ (vars.accountNumber as String),
+    data: {
+        transactionId: vars.transactionId,
+        currency: "INR",
+        'type': "Withdraw",
+        amount: vars.amount,
+        balance: vars.leftBalance.balance,
+        withdrawTime: now()
+    }
+}]]></ee:set-payload>
+									</ee:message>
+								</ee:transform>
+								<logger level="INFO" doc:name="End Withdraw flow" doc:id="af15113b-22b7-4aa3-9d86-a388f2c907a3" message="--------------------End Withdraw flow------------" />
+							
+</when>
+							<otherwise >
+								<ee:transform doc:name="Update won't happend" doc:id="9677c9eb-5798-4d54-aa9a-58f84fac4b17" >
+									<ee:message >
+										<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	amount: vars.amount,
+	timestamp: payload.CREATED_AT as String default "",
+	status: "Account is identified but Amount withdraw failed for Account Number - " ++ vars.inputpayload.ACCOUNTNUMBER[0] as String
+}]]></ee:set-payload>
+									</ee:message>
+								</ee:transform>
+							</otherwise>
+						</choice>
+					
+</when>
+					<otherwise >
+						<ee:transform doc:name="Insufficent balance" doc:id="83dde9b0-153b-4147-8063-f8105d7e16c7" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    bank_account_details: {
+        account_status: {
+            status: "FAILED",
+            statusCode: 404,
+            amount: vars.amount,
+            availableBalance: vars.balance,
+            message: "Insufficient balance. The requested withdrawal amount exceeds the available account balance."
+        }
+    }
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+						<logger level="INFO" doc:name="End insufficent balance flow" doc:id="d0832d91-4923-4cd2-9f05-3e7b8817a533" message="==========End insufficent balance flow=========#[payload]" />
+					</otherwise>
+				</choice>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="record not found" doc:id="a544c7c1-114a-4786-a9f0-6e4b065ea96a" message="---------------------------------Record not Found for the given input------------------------------" />
+				<ee:transform doc:name="output" doc:id="432add86-8c27-4738-82a9-84ece9710ede" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"bank_account_detailes": {
+		"account_status": {
+			"status": "FAILED",
+			"statusCode": "404",
+			"accountNumber": vars.accountNumber default "Unknow",
+			"message": "An account does not exists with the provided customer details. Please try with new details. If you are a new customer, please validate your information."	
+		}
+	}
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<logger level="INFO" doc:name="Record Not Found End Flow" doc:id="4b192855-13b3-467a-9492-d2d858a30d1a" message="==========Record Not Found End Flow===========#[payload]" />
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="End Withdraw flow" doc:id="ca6aed6c-6cf1-45bb-ac02-a6456bc62e0c" message="#[payload]"/>
+    </flow>
+	
+	
+	
+	</mule>

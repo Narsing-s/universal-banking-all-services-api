@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:snowflake="http://www.mulesoft.org/schema/mule/snowflake"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd">
+	
+	<flow name="get:\recurring-deposits:universal-banking-all-services-sapi-config">
+		<logger level="INFO" doc:name="Start get salary detailes by accountNumber" doc:id="0398d13f-3464-416e-a5ee-c510d2a3ef20" message="===========Start get salary detailes by accountNumber===========" />
+		<set-variable value="#[attributes.queryParams.accountNumber]" doc:name="accountNumber" doc:id="86b15aec-ce48-461a-b3ea-0c4b8b397b6d" variableName="accountNumber" />
+		<snowflake:select doc:name="retrive recurring deposite customer data by accountnumber" doc:id="34d508be-0261-4ff6-8cce-7823cf2b5c5e" config-ref="Snowflake_Config">
+			<snowflake:sql ><![CDATA[SELECT ACCOUNTNUMBER, CUSTOMER_ID
+FROM bank_customer_data
+WHERE ACCOUNTNUMBER = :accountNumber]]></snowflake:sql>
+			<snowflake:input-parameters ><![CDATA[#[{
+	"accountNumber": vars.accountNumber
+}]]]></snowflake:input-parameters>
+		</snowflake:select>
+		<choice doc:name="Choice" doc:id="ea886802-b68d-463a-b434-c468abe80070" >
+			<when expression="#[isEmpty(payload)]" >
+				<set-variable value="404" doc:name="httpStatus" doc:id="48496e25-c8f9-4887-9936-426df142a1c9" variableName="httpStatus" />
+				<ee:transform doc:name="accountnumber required" doc:id="66089e11-4e88-4389-81d1-b60603969371" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "FAILED",
+  "message": "Account number is required",
+  "accountNumber": vars.accountNumber
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="infoaccno" doc:id="5603a98e-3841-4d36-9ca4-5cda08bcdb25" message='"Account Number = #[vars.accountNumber]'/>
+				<snowflake:select doc:name="retrive recurring deposite customr data by accountnumber" doc:id="04ab1388-fa65-496a-87a3-130a224febcc" config-ref="Snowflake_Config" >
+					<snowflake:sql ><![CDATA[SELECT
+    RDID,
+    DEPOSITID,
+    ACCOUNTNUMBER,
+    MONTHLYAMOUNT,
+    TENUREMONTHS,
+    STATUS,
+    CREATEDDATE
+FROM recurring_deposit_details
+WHERE ACCOUNTNUMBER = :accountNumber;]]></snowflake:sql>
+					<snowflake:input-parameters ><![CDATA[#[{
+	"accountNumber": vars.accountNumber
+}]]]></snowflake:input-parameters>
+				</snowflake:select>
+				<logger level="INFO" doc:name="log payload json" doc:id="4fd2e0c4-59f3-44bc-8dca-81184b498ce5" message="DB Result = #[write(vars.db, 'application/json')]"/>
+				<choice doc:name="Choice" doc:id="d667ba95-0916-4629-a8b6-5b2f4f598750" >
+					<when expression="#[sizeOf(vars.db default []) == 0]">
+						<set-variable value="404" doc:name="httpStatus" doc:id="6a645359-7516-442a-9145-465148d93402" variableName="httpStatus" />
+						<ee:transform doc:name="output" doc:id="83b07d0f-0865-4281-859c-ac3d4514550f">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "FAILED",
+  "message": "No recurring deposit found for this account number",
+  "accountNumber": vars.accountNumber
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+					</when>
+					<otherwise >
+						<ee:transform doc:name="output" doc:id="aeaa6e01-154a-413f-b35c-b319a137259e">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+vars.db map (item) -> {
+    depositId: item.DEPOSITID,
+    accountNumber: item.ACCOUNTNUMBER,
+    monthlyAmount: item.MONTHLYAMOUNT,
+    tenureMonths: item.TENUREMONTHS,
+    status: item.STATUS,
+    rdid: item.RDID,
+    createdDate: item.CREATEDDATE
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+					
+</otherwise>
+				</choice>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="Get recurring deposite End flow" doc:id="c095252b-12fe-4d00-8e2e-52faeacd0191" message="#[payload]" />
+		<error-handler>
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="da659e0c-876b-443c-8edb-402bb01a9002" type="ANY">
+				<set-variable value="500" doc:name="httpStatus" doc:id="5cb07b0f-8482-4263-aff9-27ee2388606f" variableName="httpStatus"/>
+				<ee:transform doc:name="internal server error" doc:id="d20cfd04-0d6d-4c9e-8732-07107483db4a" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "FAILED",
+    message: "Internal server error while fetching recurring deposits"
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</on-error-propagate>
+		</error-handler>
+    </flow>
+	
+	
+	
+	
+	
+	
+	
+	
+	</mule>

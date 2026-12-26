@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:snowflake="http://www.mulesoft.org/schema/mule/snowflake"
+	xmlns:email="http://www.mulesoft.org/schema/mule/email"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd">
+	
+	<flow name="get:\accounts\(accountNumber)\transactions:universal-banking-all-services-sapi-config">
+		<logger level="INFO" doc:name="start Transcation cal" doc:id="2ad2f48d-993d-4b85-bd8c-4fe670fe40d6" message="------------start Transcation call----------" />
+		<set-variable value="#[attributes.uriParams.accountNumber as String]" doc:name="accountNumber" doc:id="a1a55a39-1f58-4211-8e8e-bf95fb71db39" variableName="accountNumber" />
+		<snowflake:select doc:name="verify account data" doc:id="36311b71-b765-4707-8200-f90e8643fa88" config-ref="Snowflake_Config">
+			<snowflake:sql ><![CDATA[select * from bank_customer_data where accountnumber = :accountNumber]]></snowflake:sql>
+			<snowflake:input-parameters ><![CDATA[#[{
+	"accountNumber": attributes.uriParams.accountNumber
+}]]]></snowflake:input-parameters>
+		</snowflake:select>
+		<set-variable value="#[payload.EMAIL[0]]" doc:name="email" doc:id="ff0479c1-baa5-4146-b859-5631bc7a378b" variableName="email" />
+		<set-variable value="#[payload.BANKNAME[0]]" doc:name="bankName" doc:id="aeab3b43-80ee-4cb2-8462-e5d7b36f9343" variableName="bankName" />
+		<logger level="INFO" doc:name="After verify database" doc:id="afae2f85-e29d-4564-b9f9-c751bfb7dde0" message="=========After verify database===" />
+		<choice doc:name="Choice" doc:id="47b097a5-ec30-4103-8357-68b20a937323" >
+			<when expression="#[sizeOf(payload) == 0]" >
+				<ee:transform doc:name="account does not exist in database" doc:id="b03fe151-3452-4e39-97bd-ded73aab567c" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"bank_account_detailes": {
+		"account_status": {
+			"status": "FAILED",
+			"statusCode": "404",
+			"accountNumber": vars.accountNumber default "Unknow",
+			"message": "An account does not exists with the provided customer details. Please try with new details. If you are a new customer, please validate your information."	
+		}
+	}
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<logger level="INFO" doc:name="The customer account deatils does not  existed in DB" doc:id="8d90eaad-041c-49fc-b4d4-d317d9978895" message="----------------------------The customer account deatils does not  existed in DB--------------------------" />
+			
+</when>
+			<otherwise >
+				<snowflake:select doc:name="retrive transaction data" doc:id="ee90ffb4-f2ed-4509-8ff3-f397a0748331" config-ref="Snowflake_Config" >
+					<snowflake:sql ><![CDATA[SELECT
+    c.ACCOUNTNUMBER AS ACCOUNTNUMBER,
+    t.value['transactionType']::STRING AS TRANSACTIONTYPE,
+    t.value['amount']::NUMBER AS AMOUNT,
+    t.value['balanceAfterTransaction']::NUMBER AS BALANCE,
+    t.value['timestamp']::STRING AS TIMESTAMP
+FROM MYDATABASE.PUBLIC.BANK_CUSTOMER_DATA c,
+LATERAL FLATTEN(INPUT => c.TRANSACTIONS) t
+WHERE c.ACCOUNTNUMBER = :accountNumber;]]></snowflake:sql>
+					<snowflake:input-parameters ><![CDATA[#[{
+    accountNumber: vars.accountNumber
+}]]]></snowflake:input-parameters>
+				</snowflake:select>
+				<ee:transform doc:name="after database" doc:id="6b7e53d8-4d3c-44e1-b5d4-d9f9a63ea32f" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<ee:transform doc:name="payloadType" doc:id="f3abe8a8-8737-4957-8a52-b6262d3a4092" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    payloadType: typeOf(payload),
+    payload: payload
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;    status: "SUCCESS",&#10;    statusCode: 200,&#10;    transactions: vars.db map (row) -&gt; {&#10;        accountNumber: row.ACCOUNTNUMBER,&#10;        transactionType: row.TRANSACTIONTYPE,&#10;        amount: row.AMOUNT,&#10;        balance: row.BALANCE,&#10;        timestamp: row.TIMESTAMP&#10;    }&#10;}]' doc:name="output" doc:id="2b393c5c-744e-4ca7-a6ab-0efba421f5f0" variableName="output" />
+				<set-variable value="#[%dw 2.0&#10;output application/java&#10;&#10;var customer = payload.payload[0]&#10;&#10;var transactionString =&#10;    (customer.TRANSACTIONS default &quot;[]&quot;) as String&#10;&#10;var transactions =&#10;    if (isEmpty(transactionString))&#10;        []&#10;    else&#10;        read(transactionString, &quot;application/json&quot;)&#10;&#10;var accountNumber =&#10;    (customer.ACCOUNTNUMBER default &quot;XXXXXXXXXX&quot;) as String&#10;&#10;var accountHolder =&#10;    (customer.FULLNAME default &quot;N/A&quot;) as String&#10;&#10;var balance =&#10;    (customer.BALANCE default 0) as Number&#10;&#10;var status =&#10;    (customer.STATUS default &quot;N/A&quot;) as String&#10;    &#10;var bankName =&#10;    (customer.BANKNAME default &quot;N/A&quot;) as String&#10;&#10;---&#10;&quot;&lt;!DOCTYPE html&gt;&#10;&lt;html&gt;&#10;&lt;head&gt;&#10;&lt;meta charset='UTF-8'&gt;&#10;&#10;&lt;style&gt;&#10;&#10;body{&#10;font-family:'Segoe UI',Arial,sans-serif;&#10;background:linear-gradient(135deg,#667eea,#764ba2);&#10;padding:40px 20px;&#10;}&#10;&#10;.container{&#10;max-width:1100px;&#10;margin:auto;&#10;background:white;&#10;border-radius:20px;&#10;overflow:hidden;&#10;box-shadow:0 25px 50px rgba(0,0,0,.2);&#10;}&#10;&#10;.header{&#10;background:linear-gradient(135deg,#1a237e,#283593);&#10;color:white;&#10;padding:40px;&#10;text-align:center;&#10;}&#10;&#10;.bank-logo{&#10;font-size:40px;&#10;}&#10;&#10;.header h1{&#10;font-size:32px;&#10;}&#10;&#10;.account-info{&#10;padding:30px;&#10;}&#10;&#10;.info-card{&#10;display:grid;&#10;grid-template-columns:repeat(4,1fr);&#10;gap:20px;&#10;background:#f8f9ff;&#10;padding:25px;&#10;border-radius:15px;&#10;}&#10;&#10;.label{&#10;font-size:12px;&#10;color:#666;&#10;}&#10;&#10;.value{&#10;font-size:16px;&#10;font-weight:bold;&#10;color:#1a237e;&#10;}&#10;&#10;&#10;.summary{&#10;padding:0 30px 30px;&#10;display:grid;&#10;grid-template-columns:repeat(3,1fr);&#10;gap:20px;&#10;}&#10;&#10;&#10;.card{&#10;padding:20px;&#10;border:2px solid #eee;&#10;border-radius:15px;&#10;}&#10;&#10;&#10;.card-icon{&#10;font-size:30px;&#10;}&#10;&#10;.card-label{&#10;color:#666;&#10;font-size:13px;&#10;}&#10;&#10;.card-value{&#10;font-size:22px;&#10;font-weight:bold;&#10;color:#1a237e;&#10;}&#10;&#10;.balance{&#10;color:#4caf50;&#10;}&#10;&#10;&#10;.table-section{&#10;padding:0 30px 40px;&#10;}&#10;&#10;&#10;table{&#10;width:100%;&#10;border-collapse:separate;&#10;border-spacing:0 8px;&#10;}&#10;&#10;&#10;th{&#10;background:#667eea;&#10;color:white;&#10;padding:15px;&#10;}&#10;&#10;&#10;td{&#10;padding:15px;&#10;text-align:center;&#10;background:#fff;&#10;border-bottom:1px solid #eee;&#10;}&#10;&#10;&#10;.badge{&#10;padding:5px 12px;&#10;border-radius:20px;&#10;font-size:12px;&#10;font-weight:bold;&#10;}&#10;&#10;&#10;.credit{&#10;background:#e8f5e9;&#10;color:#2e7d32;&#10;}&#10;&#10;&#10;.debit{&#10;background:#ffebee;&#10;color:#c62828;&#10;}&#10;&#10;&#10;.amount-credit{&#10;color:#2e7d32;&#10;font-weight:bold;&#10;}&#10;&#10;&#10;.amount-debit{&#10;color:#c62828;&#10;font-weight:bold;&#10;}&#10;&#10;&#10;.footer{&#10;background:#f8f9ff;&#10;padding:25px;&#10;text-align:center;&#10;}&#10;&#10;&#10;&lt;/style&gt;&#10;&#10;&lt;/head&gt;&#10;&#10;&#10;&lt;body&gt;&#10;&#10;&#10;&lt;div class='container'&gt;&#10;&#10;&#10;&lt;div class='header'&gt;&#10;&#10;&lt;div class='bank-logo'&gt;🏦 REAL BANK&lt;/div&gt;&#10;&#10;&lt;h1&gt;Transaction Statement&lt;/h1&gt;&#10;&#10;&lt;p&gt;Your financial overview at a glance&lt;/p&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&#10;&#10;&lt;div class='account-info'&gt;&#10;&#10;&lt;div class='info-card'&gt;&#10;&#10;&#10;&lt;div&gt;&#10;&lt;span class='label'&gt;Account Number&lt;/span&gt;&#10;&lt;br&gt;&#10;&lt;span class='value'&gt;&quot; ++ accountNumber ++ &quot;&lt;/span&gt;&#10;&lt;/div&gt;&#10;&#10;&#10;&#10;&lt;div&gt;&#10;&lt;span class='label'&gt;Account Holder&lt;/span&gt;&#10;&lt;br&gt;&#10;&lt;span class='value'&gt;&quot; ++ accountHolder ++ &quot;&lt;/span&gt;&#10;&lt;/div&gt;&#10;&#10;&#10;&#10;&lt;div&gt;&#10;&lt;span class='label'&gt;Generated On&lt;/span&gt;&#10;&lt;br&gt;&#10;&lt;span class='value'&gt;&quot; ++ (now() as String) ++ &quot;&lt;/span&gt;&#10;&lt;/div&gt;&#10;&#10;&lt;div&gt;&#10;    &lt;span class='label'&gt;Status&lt;/span&gt;&#10;    &lt;br/&gt;&#10;    &lt;span class='value' style='color:&quot; ++&#10;        (if (upper(status) == &quot;ACTIVE&quot;) &quot;green&quot; else &quot;red&quot;)&#10;        ++ &quot;;'&gt;&#10;        ● &quot; ++ status ++ &quot;&#10;    &lt;/span&gt;&#10;&lt;/div&gt;&#10;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&#10;&#10;&#10;&lt;div class='summary'&gt;&#10;&#10;&#10;&lt;div class='card'&gt;&#10;&#10;&lt;div class='card-icon'&gt;💰&lt;/div&gt;&#10;&#10;&lt;span class='card-label'&gt;&#10;Available Balance&#10;&lt;/span&gt;&#10;&#10;&lt;br&gt;&#10;&#10;&lt;span class='card-value balance'&gt;&#10;₹ &quot; ++ (balance as String) ++ &quot;&#10;&lt;/span&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&#10;&#10;&lt;div class='card'&gt;&#10;&#10;&lt;div class='card-icon'&gt;📊&lt;/div&gt;&#10;&#10;&lt;span class='card-label'&gt;&#10;Total Transactions&#10;&lt;/span&gt;&#10;&#10;&lt;br&gt;&#10;&#10;&lt;span class='card-value'&gt;&#10;&quot; ++ (sizeOf(transactions) as String) ++ &quot;&#10;&lt;/span&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&#10;&#10;&lt;div class='card'&gt;&#10;&#10;&lt;div class='card-icon'&gt;🏛️&lt;/div&gt;&#10;&#10;&lt;span class='card-label'&gt;&#10;Bank&#10;&lt;/span&gt;&#10;&#10;&lt;br&gt;&#10;&#10;&lt;span class='card-value'&gt;&#10;REAL BANK&#10;&lt;/span&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&#10;&lt;/div&gt;&#10;&#10;&#10;&#10;&#10;&lt;div class='table-section'&gt;&#10;&#10;&#10;&lt;table&gt;&#10;&#10;&#10;&lt;tr&gt;&#10;&#10;&lt;th&gt;S.No&lt;/th&gt;&#10;&#10;&lt;th&gt;Transaction Type&lt;/th&gt;&#10;&#10;&lt;th&gt;Amount&lt;/th&gt;&#10;&#10;&lt;th&gt;Balance&lt;/th&gt;&#10;&#10;&lt;th&gt;Date &amp; Time&lt;/th&gt;&#10;&#10;&lt;/tr&gt;&#10;&#10;&#10;&quot; ++&#10;&#10;(&#10;transactions map ((item,index)-&gt;&#10;&#10;&#10;&quot;&lt;tr&gt;&#10;&#10;&lt;td&gt;&quot; ++ ((index+1) as String) ++ &quot;&lt;/td&gt;&#10;&#10;&#10;&lt;td&gt;&#10;&#10;&lt;span class='badge &quot; ++&#10;&#10;(if ((item.transactionType default &quot;&quot;) as String == &quot;DEPOSIT&quot;)&#10;&quot;credit&quot;&#10;else&#10;&quot;debit&quot;)&#10;&#10;++ &quot;'&gt;&#10;&#10;&quot; ++&#10;&#10;((item.transactionType default &quot;UNKNOWN&quot;) as String)&#10;&#10;++&#10;&#10;&quot;&lt;/span&gt;&#10;&#10;&lt;/td&gt;&#10;&#10;&#10;&#10;&lt;td class='&quot; ++&#10;&#10;(if ((item.transactionType default &quot;&quot;) as String == &quot;DEPOSIT&quot;)&#10;&quot;amount-credit&quot;&#10;else&#10;&quot;amount-debit&quot;)&#10;&#10;++&#10;&#10;&quot;'&gt;&#10;&#10;&#10;&quot; ++&#10;&#10;(if ((item.transactionType default &quot;&quot;) as String == &quot;DEPOSIT&quot;)&#10;&quot;+&quot;&#10;else&#10;&quot;-&quot;)&#10;&#10;++&#10;&#10;&quot;₹ &quot;&#10;&#10;++&#10;&#10;((item.amount default 0) as String)&#10;&#10;++&#10;&#10;&quot;&lt;/td&gt;&#10;&#10;&#10;&#10;&#10;&lt;td&gt;&#10;&#10;₹ &quot;&#10;&#10;++&#10;&#10;((item.balanceAfterTransaction default 0) as String)&#10;&#10;++&#10;&#10;&quot;&lt;/td&gt;&#10;&#10;&#10;&#10;&lt;td&gt;&#10;&#10;&quot;&#10;&#10;++&#10;&#10;((item.timestamp default &quot;&quot;) as String)&#10;&#10;++&#10;&#10;&quot;&#10;&#10;&lt;/td&gt;&#10;&#10;&#10;&lt;/tr&gt;&quot;&#10;&#10;)&#10;&#10;joinBy &quot;&quot;&#10;&#10;)&#10;&#10;++&#10;&#10;&quot;&#10;&#10;&#10;&lt;/table&gt;&#10;&#10;&#10;&lt;/div&gt;&#10;&#10;&#10;&#10;&#10;&lt;div class='footer'&gt;&#10;&#10;&lt;b&gt;Real Bank&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;&#10;&#10;📞 Customer Care : +91 9494207062&lt;br/&gt;&#10;&#10;✉ support@realbank.com&lt;br/&gt;&#10;&#10;🌐 www.realbank.com&lt;br/&gt;&lt;br/&gt;&#10;&#10;© 2026 Real Bank. All Rights Reserved.&lt;br/&gt;&lt;br/&gt;&#10;&#10;This is an automated transaction alert. Please do not reply to this email.&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/body&gt;&#10;&lt;/html&gt;&quot;]" doc:name="emailbody" doc:id="bcc61050-0a85-4405-8a83-8db3886d131a" variableName="emailbody" />
+				<email:send doc:name="email send to the respective users with the respective bank data" doc:id="de721647-c100-4086-b8ac-bfa0d3c74ad1" config-ref="Email_SMTP" fromAddress="narsingbeesetti06@gmail.com" subject='#["Please find your Transactions in this month -" ++ vars.bankName]' >
+					<email:to-addresses >
+						<email:to-address value="#[vars.email]" />
+						<email:to-address value="support.realbank@gmail.com" />
+					</email:to-addresses>
+					<email:body contentType="text/html" encoding="UTF-8" >
+						<email:content ><![CDATA[#[vars.emailbody]]]></email:content>
+					</email:body>
+				</email:send>
+				<ee:transform doc:name="final output" doc:id="eed8854a-f0d1-437a-81ee-cf34152eb0f6" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+vars."output"]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<logger level="INFO" doc:name="End GET account transactions by accountNumber flow" doc:id="52317378-bec7-4553-a6c1-4d81efd5b286" message="=======End GET account data by accountNumber flow========" />
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="End GET account transactions by accountNumber flow" doc:id="59439de3-0eaf-4ce5-accf-159c8c8652fd" message="#[payload]"/>
+    </flow>
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	</mule>

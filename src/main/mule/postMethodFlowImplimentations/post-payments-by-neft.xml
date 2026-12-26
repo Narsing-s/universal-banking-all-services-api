@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:snowflake="http://www.mulesoft.org/schema/mule/snowflake"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd">
+	
+	
+	<flow name="post:\payments\neft:application\json:universal-banking-all-services-sapi-config">
+        <logger level="INFO" message="===== Start NEFT money transfer=====" doc:name="Start NEFT money transfer"/>
+		<set-variable value="#[payload.fromAccount]" doc:name="fromAccount" doc:id="2a08b3c4-96e0-4e3e-bd78-93a99d0b29e7" variableName="fromAccount"/>
+		<set-variable value="#[payload.beneficiaryAccount]" doc:name="beneficiaryAccount" doc:id="1e49c608-0848-4fa6-88b6-1f2dd2f2a554" variableName="beneficiaryAccount"/>
+		<set-variable value="#[payload.beneficiaryName]" doc:name="beneficiaryName" doc:id="4120a680-ba33-405d-9b37-dcca52c3ea4e" variableName="beneficiaryName"/>
+		<set-variable value="#[payload.ifscCode]" doc:name="ifscCode" doc:id="1086bfdc-f790-49f1-bf0f-23358ab6048d" variableName="ifscCode"/>
+		<set-variable value="#[payload.amount]" doc:name="amount" doc:id="947934b9-00ea-412d-b7a7-efbe0eb6594c" variableName="amount"/>
+		<set-variable value="#[payload.remarks]" doc:name="remarks" doc:id="89d1165d-818a-4c79-aef7-536bd9ffb0f5" variableName="remarks"/>
+		<set-variable value="#['TXN' ++ (now() as String {format:'yyyyMMddHHmmssSSS'})]" doc:name="transactionId" doc:id="fb936ae3-eb74-4266-81fe-1cef1118fa9a" variableName="transactionId"/>
+		<snowflake:select doc:name="retrive customer deatiles by accountNumber" doc:id="1b5f907e-b2d5-48a7-bdc9-310fa56e8582" config-ref="Snowflake_Config">
+			<snowflake:sql ><![CDATA[SELECT ACCOUNTNUMBER,BALANCE
+FROM BANK_CUSTOMER_DATA
+WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
+			<snowflake:input-parameters ><![CDATA[#[{
+	ACCOUNTNUMBER: vars.fromAccount
+}]]]></snowflake:input-parameters>
+		</snowflake:select>
+		<choice doc:name="Choice" doc:id="ec836e8a-6904-40dc-9b17-e9472acb8a8c" >
+			<when expression="#[isEmpty(payload)]">
+				<ee:transform doc:name="source account not found" doc:id="23d75c0d-d383-4413-8ad1-718844fc0ea9" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	status:"FAILED",
+	message:"Source account not found."
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<set-variable value="#[payload[0].BALANCE]" doc:name="sourceBalance" doc:id="6efd9799-e42e-47e5-9f4a-cfc0d0801660" variableName="sourceBalance"/>
+				<snowflake:select doc:name="retrive customer deatiles by accountNumber" doc:id="23538bc1-4c04-4994-a4b2-e1869508778a" config-ref="Snowflake_Config" >
+					<snowflake:sql ><![CDATA[SELECT ACCOUNTNUMBER
+FROM BANK_CUSTOMER_DATA
+WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
+					<snowflake:input-parameters ><![CDATA[#[{
+	ACCOUNTNUMBER: vars.beneficiaryAccount
+}]]]></snowflake:input-parameters>
+				</snowflake:select>
+				<choice doc:name="Choice" doc:id="3e6f63f6-dcd6-461b-968e-8ae91376e989" >
+					<when expression="#[isEmpty(payload)]">
+						<ee:transform doc:name="banificiary account not found" doc:id="76f043ab-1660-42cf-aa5a-04626d95b1ed" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	status:"FAILED",
+	message:"Beneficiary account not found."
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+					</when>
+					<otherwise >
+						<logger level="INFO" doc:name="Balance Validation " doc:id="d41cda18-a4f6-48ed-93a8-8bba898f3887" message="==============Balance Validation =============="/>
+						<choice doc:name="Choice" doc:id="72661529-ff74-48bd-b396-fc9e98ca36b3" >
+							<when expression="#[vars.sourceBalance &lt; vars.amount]">
+								<ee:transform doc:name="insufficient balance" doc:id="ced81e8c-23ec-4da6-a9ff-0affb0767dc6" >
+									<ee:message >
+										<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	status:"FAILED",
+	message:"Insufficient balance."
+}]]></ee:set-payload>
+									</ee:message>
+								</ee:transform>
+							
+</when>
+							<otherwise >
+								<logger level="INFO" doc:name="Debit" doc:id="3447eb5c-4d4a-410c-a8f5-27f0d85ce5c2" message="==========Debit========"/>
+								<snowflake:update doc:name="update debit amount in database" doc:id="f7f8295a-db2c-46cb-8409-d223e444ae65" config-ref="Snowflake_Config" >
+									<snowflake:sql ><![CDATA[UPDATE BANK_CUSTOMER_DATA
+SET BALANCE=BALANCE-:AMOUNT
+WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
+									<snowflake:input-parameters ><![CDATA[#[{
+	AMOUNT: vars.amount,
+	ACCOUNTNUMBER: vars.fromAccount
+}]]]></snowflake:input-parameters>
+								</snowflake:update>
+								<logger level="INFO" doc:name="Credit " doc:id="c4da0f94-1fdc-4051-8479-78292219e33e" message="===============Credit ==============="/>
+								<snowflake:update doc:name="Update credited amount in database" doc:id="9893032c-62b5-4411-b737-01e9f7b143dc" config-ref="Snowflake_Config" >
+									<snowflake:sql ><![CDATA[UPDATE BANK_CUSTOMER_DATA
+SET BALANCE=BALANCE+:AMOUNT
+WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
+									<snowflake:input-parameters ><![CDATA[#[{
+	AMOUNT: vars.amount,
+	ACCOUNTNUMBER: vars.beneficiaryAccount
+}]]]></snowflake:input-parameters>
+								</snowflake:update>
+								<logger level="INFO" doc:name="Insert Transaction" doc:id="66396caa-16dc-4bb4-a70f-d79f8d858efe" message="==============Insert Transaction=============="/>
+								<snowflake:insert doc:name="Insert transactions in database" doc:id="f2107992-b54f-4e95-900d-5235e5e1db05" config-ref="Snowflake_Config" >
+									<snowflake:sql ><![CDATA[INSERT INTO MONEY_TRANSFER_DETAILS
+(
+TRANSACTIONID,
+FROMACCOUNT,
+BENEFICIARYACCOUNT,
+BENEFICIARYNAME,
+IFSCCODE,
+TRANSFERMODE,
+AMOUNT,
+REMARKS,
+STATUS,
+TRANSACTIONDATE
+)
+VALUES
+(
+:TRANSACTIONID,
+:FROMACCOUNT,
+:BENEFICIARYACCOUNT,
+:BENEFICIARYNAME,
+:IFSCCODE,
+'NEFT',
+:AMOUNT,
+:REMARKS,
+'SUCCESS',
+CURRENT_TIMESTAMP()
+)]]></snowflake:sql>
+									<snowflake:input-parameters ><![CDATA[#[{
+	TRANSACTIONID: vars.transactionId,
+	FROMACCOUNT: vars.fromAccount,
+	BENEFICIARYACCOUNT: vars.beneficiaryAccount,
+	BENEFICIARYNAME: vars.beneficiaryName,
+	IFSCCODE: vars.ifscCode,
+	AMOUNT: vars.amount,
+	REMARKS: vars.remarks
+}]]]></snowflake:input-parameters>
+								</snowflake:insert>
+								<ee:transform doc:name="output" doc:id="3908c9a4-d457-44e8-bed6-a2dee3a6b46e" >
+									<ee:message >
+										<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	transactionId: vars.transactionId,
+	status: "SUCCESS",
+	amount: vars.amount,
+	timestamp: now(),
+	message: "NEFT transfer completed successfully."
+}]]></ee:set-payload>
+									</ee:message>
+								</ee:transform>
+								<logger level="INFO" doc:name="End NEFT money transfer" doc:id="836e8ce6-b454-4caa-b7fe-2f3e21e28227" message="===== End NEFT money transfer====="/>
+							
+</otherwise>
+						</choice>
+					</otherwise>
+				</choice>
+			
+</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="NEFT End flow" doc:id="6d8133bd-3340-449c-ac6e-c8d3ad76b301" message="#[payload]"/>
+    </flow>
+	
+	
+	
+	
+	
+	
+	</mule>

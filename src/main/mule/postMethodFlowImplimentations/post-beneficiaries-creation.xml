@@ -1,0 +1,309 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:email="http://www.mulesoft.org/schema/mule/email" xmlns:snowflake="http://www.mulesoft.org/schema/mule/snowflake"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd
+http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	
+	<flow name="post:\beneficiaries:application\json:universal-banking-all-services-sapi-config">
+		<logger level="INFO" doc:name="Add Beneficiary Started" doc:id="93f562e7-102c-456e-9a2c-63c19f629ba6" message="=================Add Beneficiary Started=============="/>
+		<set-variable value="#[payload.accountNumber]" doc:name="accountNumber" doc:id="c7cad27b-0c16-4d75-a1f9-c38ce7bf5be5" variableName="accountNumber"/>
+		<set-variable value="#[payload.beneficiaryName]" doc:name="beneficiaryName" doc:id="eed88e63-0bbc-4b83-80d1-7d9ecfedbd9d" variableName="beneficiaryName"/>
+		<set-variable value="#[payload.ifscCode]" doc:name="ifscCode" doc:id="2024bdba-9409-447a-8a80-b8cdebd1aa9e" variableName="ifscCode"/>
+		<set-variable value="#[payload.bankName]" doc:name="bankName" doc:id="a9d6cd97-6bea-486a-93ea-32a9dda4eb2d" variableName="bankName"/>
+		<set-variable value="#[payload.nickname]" doc:name="nickname" doc:id="d38377ee-48aa-498a-b1b6-365547a07a4e" variableName="nickname"/>
+		<set-variable value="#['BEN' ++ (now() as String {format:'yyyyMMddHHmmss'})]" doc:name="beneficiaryId" doc:id="adda57bc-e253-4816-9b29-80326a728f42" variableName="beneficiaryId"/>
+		<set-variable value="#[payload.beneficiaryAccount]" doc:name="beneficiaryAccount" doc:id="2d5101c5-e1e9-4a19-a706-3033eb8afcda" variableName="beneficiaryAccount"/>
+		<snowflake:select doc:name="retrive customer data by accountNumber" doc:id="ebeacf4f-888a-4148-9d25-d5b5d60e80d8" config-ref="Snowflake_Config">
+			<snowflake:sql ><![CDATA[SELECT ACCOUNTNUMBER
+FROM BANK_CUSTOMER_DATA
+WHERE ACCOUNTNUMBER = :ACCOUNTNUMBER
+AND STATUS='ACTIVE']]></snowflake:sql>
+			<snowflake:input-parameters ><![CDATA[#[{
+	ACCOUNTNUMBER: vars.accountNumber
+}]]]></snowflake:input-parameters>
+		</snowflake:select>
+		<choice doc:name="Choice" doc:id="a2857790-7256-4d56-9f01-331aa2b2905a" >
+			<when expression="#[isEmpty(payload)]">
+				<ee:transform doc:name="account not found" doc:id="270cd7e6-e140-4d04-ad56-168ed71bea22" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	message:"Account not found."
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<snowflake:select doc:name="retrive baneficiary detailes from database by accountnumber and banificiaryaccout" doc:id="98964e4e-b647-4730-af9e-81b127fd514e" config-ref="Snowflake_Config" >
+					<snowflake:sql ><![CDATA[SELECT BENEFICIARYID
+FROM BENEFICIARY_DETAILS
+WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER
+AND BENEFICIARYACCOUNT=:BENEFICIARYACCOUNT]]></snowflake:sql>
+					<snowflake:input-parameters ><![CDATA[#[{
+	ACCOUNTNUMBER: vars.accountNumber,
+	BENEFICIARYACCOUNT: vars.beneficiaryAccount
+}]]]></snowflake:input-parameters>
+				</snowflake:select>
+				<choice doc:name="Choice" doc:id="277b397c-eea9-4f83-8a31-0c3725a0ce7b" >
+					<when expression="#[!isEmpty(payload)]">
+						<ee:transform doc:name="baneficiary already existed" doc:id="fe6d2814-e77f-4a91-901a-f02860a9b271" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	beneficiaryId: vars.beneficiaryId,
+	message: "Beneficiary already exists.",
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+					</when>
+					<otherwise >
+						<snowflake:insert doc:name="Insert data into baneficiary database " doc:id="741f5cb7-d8f9-4d35-abb5-9e00eccd16af" config-ref="Snowflake_Config" >
+							<snowflake:sql ><![CDATA[INSERT INTO BENEFICIARY_DETAILS
+(
+BENEFICIARYID,
+ACCOUNTNUMBER,
+BENEFICIARYNAME,
+BENEFICIARYACCOUNT,
+IFSCCODE,
+BANKNAME,
+NICKNAME,
+STATUS,
+CREATEDDATE
+)
+
+VALUES
+(
+:BENEFICIARYID,
+:ACCOUNTNUMBER,
+:BENEFICIARYNAME,
+:BENEFICIARYACCOUNT,
+:IFSCCODE,
+:BANKNAME,
+:NICKNAME,
+'ACTIVE',
+CURRENT_TIMESTAMP()
+)]]></snowflake:sql>
+							<snowflake:input-parameters ><![CDATA[#[{
+	BENEFICIARYID: vars.beneficiaryId,
+	ACCOUNTNUMBER: vars.accountNumber,
+	BENEFICIARYNAME: vars.beneficiaryName,
+	BENEFICIARYACCOUNT: vars.beneficiaryAccount,
+	IFSCCODE: vars.ifscCode,
+	BANKNAME: vars.bankName,
+	NICKNAME: vars.nickname
+}]]]></snowflake:input-parameters>
+						</snowflake:insert>
+						<logger level="INFO" doc:name="After Beneficires insert into database" doc:id="94fc58b2-dc59-4f8a-a7ce-9e54bbcf0ad5" message="===============After Beneficires insert into database==========="/>
+						<snowflake:select doc:name="Get Customer Details" doc:id="7e4348a8-eed6-4479-9b09-77d13b695118" config-ref="Snowflake_Config" >
+							<snowflake:sql ><![CDATA[SELECT
+FULLNAME,
+EMAIL,
+MOBILENUMBER
+FROM BANK_CUSTOMER_DATA
+WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
+							<snowflake:input-parameters ><![CDATA[#[%dw 2.0
+output application/java
+---
+{
+	ACCOUNTNUMBER: vars.accountNumber
+}]]]></snowflake:input-parameters>
+						</snowflake:select>
+						<set-variable value="#[payload[0].FULLNAME as String]" doc:name="customerName" doc:id="11d45384-3dd6-4bcd-b553-b228502b6753" variableName="customerName"/>
+						<set-variable value="#[payload[0].EMAIL as String]" doc:name="customerEmail" doc:id="74b3f281-e020-4947-a620-f363f71dc535" variableName="customerEmail"/>
+						<set-variable value="#[payload[0].MOBILENUMBER as String]" doc:name="customerMobile" doc:id="a7a005a4-2791-4d61-a550-570ee800eb82" variableName="customerMobile"/>
+						<scatter-gather doc:name="Scatter-Gather" doc:id="5c711a6c-eea1-4f06-8e55-9bfb6d26ab1d">
+							<route>
+								<logger level="INFO" doc:name="Before otp email sending to user" doc:id="040281b1-71b3-4130-a665-1203ab30940d" message="======Before email sending to user========" />
+								<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;&quot;&#10;&lt;!DOCTYPE html&gt;&#10;&lt;html&gt;&#10;&lt;head&gt;&#10;&lt;meta charset='UTF-8'&gt;&#10;&lt;style&gt;&#10;body{&#10;    margin:0;&#10;    padding:0;&#10;    background:#f4f7fb;&#10;    font-family:Arial,Helvetica,sans-serif;&#10;}&#10;.container{&#10;    width:650px;&#10;    margin:30px auto;&#10;    background:#ffffff;&#10;    border-radius:12px;&#10;    overflow:hidden;&#10;    box-shadow:0 4px 12px rgba(0,0,0,0.12);&#10;}&#10;.header{&#10;    background:#0d6efd;&#10;    color:#ffffff;&#10;    padding:25px;&#10;    text-align:center;&#10;}&#10;.header h2{&#10;    margin:0;&#10;}&#10;.content{&#10;    padding:30px;&#10;    color:#333333;&#10;    line-height:1.6;&#10;}&#10;table{&#10;    width:100%;&#10;    border-collapse:collapse;&#10;    margin-top:20px;&#10;}&#10;table td{&#10;    padding:12px;&#10;    border:1px solid #e6e6e6;&#10;}&#10;.label{&#10;    background:#f8f9fa;&#10;    font-weight:bold;&#10;    width:40%;&#10;}&#10;.success{&#10;    color:#28a745;&#10;    font-weight:bold;&#10;}&#10;.footer{&#10;    background:#f8f9fa;&#10;    padding:20px;&#10;    text-align:center;&#10;    font-size:13px;&#10;    color:#666666;&#10;}&#10;.note{&#10;    margin-top:20px;&#10;    background:#eef7ff;&#10;    border-left:5px solid #0d6efd;&#10;    padding:15px;&#10;    border-radius:5px;&#10;}&#10;&lt;/style&gt;&#10;&lt;/head&gt;&#10;&#10;&lt;body&gt;&#10;&#10;&lt;div class='container'&gt;&#10;&#10;&lt;div class='header'&gt;&#10;&lt;h2&gt;Universal Banking&lt;/h2&gt;&#10;&lt;p&gt;Beneficiary Added Successfully&lt;/p&gt;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='content'&gt;&#10;&#10;&lt;p&gt;Dear &quot; ++ (vars.customerName default &quot;Customer&quot;) ++ &quot;,&lt;/p&gt;&#10;&#10;&lt;p&gt;Your beneficiary has been added successfully and is now available for fund transfers.&lt;/p&gt;&#10;&#10;&lt;table&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td class='label'&gt;Beneficiary ID&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ vars.beneficiaryId ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td class='label'&gt;Beneficiary Name&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ vars.beneficiaryName ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;        &lt;td&gt;&lt;b&gt;Beneficiary Account&lt;/b&gt;&lt;/td&gt;&#10;        &lt;td&gt;******&quot; ++ (((vars.beneficiaryAccount default &quot;XXXX&quot;) as String)[-4 to -1]) ++ &quot;&lt;/td&gt;&#10;    &lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td class='label'&gt;Bank Name&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ vars.bankName ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td class='label'&gt;IFSC Code&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ vars.ifscCode ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td class='label'&gt;Nickname&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.nickname default &quot;-&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td class='label'&gt;Status&lt;/td&gt;&#10;&lt;td class='success'&gt;ACTIVE&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;/table&gt;&#10;&#10;&lt;div class='note'&gt;&#10;&lt;b&gt;Security Reminder&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;&#10;Please verify the beneficiary details before initiating any fund transfer. If you did not perform this action, contact Universal Banking Customer Care immediately.&#10;&lt;/div&gt;&#10;&#10;&lt;p style='margin-top:25px;'&gt;&#10;Thank you for choosing &lt;b&gt;Universal Banking&lt;/b&gt;.&#10;&lt;/p&gt;&#10;&#10;&lt;p&gt;&#10;Regards,&lt;br/&gt;&#10;&lt;b&gt;Universal Banking Team&lt;/b&gt;&#10;&lt;/p&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='footer'&gt;&#10;&#10;Customer Care : +91 9494207062&lt;br/&gt;&#10;Email : support@universalbank.com&lt;br/&gt;&lt;br/&gt;&#10;&#10;© 2026 Universal Banking. All Rights Reserved.&lt;br/&gt;&#10;This is a system-generated email. Please do not reply.&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/body&gt;&#10;&lt;/html&gt;&#10;&quot;]" doc:name="emailbody" doc:id="25c724b7-af9d-4669-9c4a-c4da35361c09" variableName="emailbody" />
+								<parse-template doc:name="Parse Template" doc:id="2ba2d98b-144b-4d23-905c-275c5e6a2991">
+									<content>&lt;html&gt;
+&lt;head&gt;
+    &lt;style&gt;
+        body {
+            text-align: center;
+        }
+
+        table {
+            margin: 0 auto;
+            height: 20vh;
+            width: 40vh;
+        }
+
+        h1 {
+            color: green;
+        }
+        h6 {
+            color: red;
+        }
+    &lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+    &lt;h3&gt;#[vars.emailbody]&lt;/h3&gt;
+    
+&lt;/body&gt;
+&lt;/html&gt;
+</content>
+								</parse-template>
+								<try doc:name="Try" doc:id="b142ab32-b378-46fe-97cd-49b1650b1fe4">
+									<email:send doc:name="beneficiaries email sent to the user" doc:id="f997dae7-1593-430c-a222-fdcb8bf53d5d" config-ref="Email_SMTP" fromAddress="narsingbeesetti006@gmail.com" subject="#['Beneficiries created for the account - ' ++ vars.beneficiaryId]">
+										<email:to-addresses>
+											<email:to-address value="#[vars.customerEmail]" />
+											<email:to-address value="support.realbank@gmail.com" />
+										</email:to-addresses>
+										<email:body contentType="text/html" />
+									</email:send>
+									<set-variable value="SENT" doc:name="emailStatus" doc:id="1f408849-93e7-42f0-95d0-8dedadca199f" variableName="emailStatus" />
+									<set-variable value="null" doc:name="emailErrorNull" doc:id="69aa149f-50cd-4087-813d-3dcc88f39e86" variableName="emailErrorNull" />
+									<error-handler>
+										<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="b9e42db0-b4aa-400e-a131-b42acb9f7aac">
+											<set-variable value="FAILED" doc:name="emailStatus" doc:id="6418e053-355f-4cb2-aa0e-71e36f970fad" variableName="emailStatus" />
+											<set-variable value="#[error.description default 'Email notification failed']" doc:name="emailError" doc:id="06c8babd-5724-49b8-984c-13a9a25b5df4" variableName="emailError" />
+										</on-error-continue>
+									</error-handler>
+								</try>
+							</route>
+							<route>
+								<logger level="INFO" doc:name="Before beneficiaries added send to whatsapp to respective user" doc:id="156d39cf-2bb0-46b1-a1d3-ea2924b5e6bb" message="=========Before beneficiaries added send to whatsapp to respective user========" />
+								<try doc:name="Try" doc:id="8e74abc6-cfe2-4d95-878e-efc66c1e659b">
+									<http:request method="POST" doc:name="Request send to whatsapp assistant" doc:id="86ed1297-9835-42a2-a2d0-323deae32363" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" sendCorrelationId="ALWAYS">
+										<http:body><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+    token: p("ultramsg.token"),
+
+    to:
+        if ((vars.customerMobile default "") startsWith "91")
+            vars.customerMobile
+        else
+            "91" ++ (vars.customerMobile default ""),
+
+    body:
+        "🏦 *Universal Banking*\n\n" ++
+
+        "Dear " ++ (vars.customerName default "Customer") ++ ",\n\n" ++
+
+        "✅ Your beneficiary has been added successfully.\n\n" ++
+
+        "📋 *Beneficiary Details*\n" ++
+        "━━━━━━━━━━━━━━━━━━\n" ++
+
+        "🆔 Beneficiary ID: " ++ (vars.beneficiaryId default "N/A") ++ "\n" ++
+        "👤 Name: " ++ (vars.beneficiaryName default "N/A") ++ "\n" ++
+        "🏦 Bank: " ++ (vars.bankName default "N/A") ++ "\n" ++
+        "🔢 Account: ******" ++
+            (
+                if ((vars.beneficiaryAccount default "") != "")
+                    ((vars.beneficiaryAccount as String)[-4 to -1])
+                else
+                    "XXXX"
+            ) ++ "\n" ++
+        "🏷 IFSC: " ++ (vars.ifscCode default "N/A") ++ "\n" ++
+        "⭐ Nickname: " ++ (vars.nickname default "-") ++ "\n" ++
+        "📅 Date: " ++ (now() as String {format: "dd-MM-yyyy HH:mm"}) ++ "\n\n" ++
+
+        "⚠ Please verify the beneficiary details before making any transfer.\n\n" ++
+
+        "Thank you for banking with Universal Banking.\n\n" ++
+        "Regards,\n" ++
+        "*Universal Banking Team*"
+}]]]></http:body>
+										<http:query-params><![CDATA[#[output application/json
+---
+{
+	token : "s4gyjlv0audzesjd"
+}]]]></http:query-params>
+									</http:request>
+									<set-variable value="SENT" doc:name="whatsappStatus" doc:id="931ecd64-21c8-4463-8cdd-b4152394f3cc" variableName="whatsappStatus" />
+									<set-variable value="null" doc:name="whatsappError" doc:id="73a97163-1a23-4c5f-88cd-7cc2fbb2f383" variableName="whatsappError" />
+									<error-handler>
+										<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="c1893010-c53f-4033-9ec3-aec5902bb385">
+											<set-variable value="FAILED" doc:name="whatsappStatus" doc:id="9b3c6370-6f18-4123-8b46-3e8a6db1b861" variableName="whatsappStatus" />
+											<set-variable value="#[error.description default 'WhatsApp notification failed']" doc:name="whatsappError" doc:id="5947a9d9-6273-4fad-8767-9c671bdcdd4c" variableName="whatsappError" />
+										</on-error-continue>
+									</error-handler>
+								</try>
+								<logger level="INFO" doc:name="UltraMsg Response" doc:id="9df25fd9-149a-45f0-b348-0e8e94af7710" message="#[write(payload,'application/json')]" />
+							</route>
+						</scatter-gather>
+						<ee:transform doc:name="output" doc:id="23a4fc16-8a53-4677-8fb2-0ae951afdf9b" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "SUCCESS",
+    statusCode: 200,
+    message: "Beneficiary added successfully.",
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ssXXX"},
+
+    data: {
+        beneficiaryId: vars.beneficiaryId,
+
+        accountNumber:
+            "******" ++
+            (((vars.accountNumber default "XXXX") as String)[-4 to -1]),
+
+        beneficiaryName: vars.beneficiaryName,
+
+        beneficiaryAccount:
+            "******" ++
+            (((vars.beneficiaryAccount default "XXXX") as String)[-4 to -1]),
+
+        ifscCode: vars.ifscCode,
+        bankName: vars.bankName,
+        nickname: vars.nickname,
+
+        status: "ACTIVE",
+
+        notifications: {
+
+            whatsapp: {
+                status: vars.whatsappStatus default "FAILED",
+                message:
+                    if ((vars.whatsappStatus default "FAILED") == "SENT")
+                        "Beneficiary notification sent successfully via WhatsApp."
+                    else
+                        "Beneficiary added successfully, but WhatsApp notification could not be sent."
+            },
+
+            email: {
+                status: vars.emailStatus default "FAILED",
+                message:
+                    if ((vars.emailStatus default "FAILED") == "SENT")
+                        "Beneficiary notification sent successfully via email."
+                    else
+                        "Beneficiary added successfully, but email notification could not be sent."
+            }
+        }
+    }
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+						<logger level="INFO" doc:name="Beneficiary Added Successfully" doc:id="d25af90f-3c9c-4185-88e8-b8bef9021a9b" message="=========== Beneficiary Added Successfully ==========="/>
+					
+</otherwise>
+				</choice>
+			
+</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="End Beneficiary created flow" doc:id="91dc721d-d742-49f1-980e-7b5e65458cbc" message="#[payload]"/>
+    </flow>
+	
+	
+	
+	
+	
+	
+	
+	
+	</mule>

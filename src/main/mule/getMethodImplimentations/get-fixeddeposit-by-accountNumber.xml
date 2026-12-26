@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:snowflake="http://www.mulesoft.org/schema/mule/snowflake"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd">
+	
+	<flow name="get:\fixed-deposits:universal-banking-all-services-sapi-config">
+		<logger level="INFO" doc:name="Get Fixed Deposits Started" doc:id="b88879b8-cfca-4853-864b-2e2153ba51a2" message="==============Get Fixed Deposits Started============"/>
+		<set-variable value="#[attributes.queryParams.accountNumber]" doc:name="accountNumber" doc:id="0a88e4d9-e4e8-49d3-8068-8ffc8905ba37" variableName="accountNumber"/>
+		<snowflake:select doc:name="retrive fixed deposite customer detailes by accountnumber" doc:id="8b4c5211-f447-4d5b-aafc-1d3ce4bb9f7f" config-ref="Snowflake_Config">
+			<snowflake:sql ><![CDATA[SELECT
+    DEPOSITID,
+    ACCOUNTNUMBER,
+    AMOUNT,
+    TENUREMONTHS,
+    INTERESTRATE,
+    MATURITYAMOUNT,
+    STARTDATE,
+    MATURITYDATE,
+    STATUS,
+    INTERESTPAYOUT
+FROM FIXED_DEPOSIT_DETAILS
+WHERE ACCOUNTNUMBER = :ACCOUNTNUMBER
+ORDER BY CREATEDDATE DESC]]></snowflake:sql>
+			<snowflake:input-parameters ><![CDATA[#[{
+    ACCOUNTNUMBER: vars.accountNumber
+}]]]></snowflake:input-parameters>
+		</snowflake:select>
+		<choice doc:name="Choice" doc:id="f1f2057b-a03f-4112-b3ba-fceae1e396ea" >
+			<when expression="#[isEmpty(payload)]">
+				<ee:transform doc:name="no fixed deposits found" doc:id="93ab7e3f-33ff-4a5d-afa6-a7ade3eeec84" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "FAILED",
+    message: "No Fixed Deposits found for this account."
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<ee:transform doc:name="output mapping" doc:id="c1930101-b384-4b1d-8b77-b770b848f99b" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload map (fd) -> {
+    depositId: fd.DEPOSITID,
+    accountNumber: fd.ACCOUNTNUMBER,
+    amount: fd.AMOUNT,
+    tenureMonths: fd.TENUREMONTHS,
+    interestRate: fd.INTERESTRATE,
+    maturityAmount: fd.MATURITYAMOUNT,
+    startDate: fd.STARTDATE,
+    maturityDate: fd.MATURITYDATE,
+    interestPayout: fd.INTERESTPAYOUT,
+    status: fd.STATUS
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<logger level="INFO" doc:name="Get Fixed Deposits Completed" doc:id="f67a227c-add2-4a3f-9161-1b33c46a9507" message="==============Get Fixed Deposits Completed============="/>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="End Get Fixed Deposits Completed flow" doc:id="f6c5583c-f096-4d5e-a8ab-7cf82675d93b" message="=============End Get Fixed Deposits Completed flow==============="/>
+    </flow>
+	
+	
+	
+	</mule>

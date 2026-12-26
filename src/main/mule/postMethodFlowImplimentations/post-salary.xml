@@ -1,0 +1,385 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:email="http://www.mulesoft.org/schema/mule/email"
+	xmlns:snowflake="http://www.mulesoft.org/schema/mule/snowflake" xmlns:validation="http://www.mulesoft.org/schema/mule/validation"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd
+http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	
+	<flow name="post:\salary:application\json:universal-banking-all-services-sapi-config">
+		<logger level="INFO" doc:name="Salary Request" doc:id="1e5b2901-5bc1-4d83-9700-3231d0b99260" message="Salary Credit Request : #[payload]"/>
+		<set-variable value="#[payload.accountNumber]" doc:name="accountNumber" doc:id="950cbdf8-c654-4f54-995e-e6450cae5f85" variableName="accountNumber"/>
+		<set-variable value="#[payload.employerName]" doc:name="employerName" doc:id="9f2c8d9a-8ee6-4353-bf55-0b747d502a7a" variableName="employerName"/>
+		<set-variable value="#[payload.monthlySalary]" doc:name="monthlySalary" doc:id="89c3b94e-85cb-41a0-bb5b-c0ed76907c14" variableName="monthlySalary"/>
+		<set-variable value="#[payload.salaryDate]" doc:name="salaryDate" doc:id="a339b411-73f0-4386-ba18-035dcdc065a1" variableName="salaryDate"/>
+		<set-variable value="#[payload.remarks default 'Salary Credit']" doc:name="remarks" doc:id="061fdea0-93a0-41ae-a870-cc307334b7d7" variableName="remarks"/>
+		<set-variable value="#['SAL' ++ now() as String {format:'yyyyMMddHHmmss'}]" doc:name="salaryId" doc:id="824a9bbd-9a6d-491e-8ca0-dc2fd78db025" variableName="salaryId"/>
+		<set-variable value="#['TXN' ++ now() as String {format:'yyyyMMddHHmmss'}]" doc:name="transactionId" doc:id="a1d8ee3f-69b0-4fa8-8012-c51e8f089c35" variableName="transactionId"/>
+		<validation:is-not-null doc:name="AccountNumber should mandatory" doc:id="d4c4f472-6b67-4d2e-9652-4a1f79e08347" config-ref="Validation_Config" value="#[vars.accountNumber]" message='"Account Number is mandatory"'/>
+		<validation:is-not-null doc:name="salary amount should mandatory " doc:id="825a436a-7e1f-43b9-ab2f-77020ac0b40d" config-ref="Validation_Config" value="#[vars.monthlySalary]" message='"Salary Amount is mandatory"'/>
+		<snowflake:select doc:name="retrive customer detailes by accountNumber" doc:id="064164e6-728e-4db9-82b4-b5ca57ccbaff" config-ref="Snowflake_Config">
+			<snowflake:sql ><![CDATA[SELECT
+    ACCOUNTNUMBER,
+    FULLNAME,
+    MOBILENUMBER,
+    EMAIL
+FROM BANK_CUSTOMER_DATA
+WHERE ACCOUNTNUMBER = :ACCOUNTNUMBER
+AND STATUS = 'ACTIVE'
+LIMIT 1]]></snowflake:sql>
+			<snowflake:input-parameters ><![CDATA[#[{
+   ACCOUNTNUMBER: vars.accountNumber
+}]]]></snowflake:input-parameters>
+		</snowflake:select>
+		<set-variable value="#[payload[0].MOBILENUMBER as String]" doc:name="customerMobile" doc:id="6b08394a-898b-4238-85b6-448fa5cc22e5" variableName="customerMobile"/>
+		<set-variable value="#[payload[0].EMAIL as String]" doc:name="customerEmail" doc:id="d546de1e-f54d-4c22-b547-8eef72912075" variableName="customerEmail"/>
+		<set-variable value="#[payload[0].FULLNAME as String]" doc:name="customerName" doc:id="d1da3c89-2ec2-4fc5-affa-985705d9c5c2" variableName="customerName"/>
+		<choice doc:name="Choice" doc:id="48ef3044-9926-4a81-9fc9-3eb012526b53" >
+			<when expression="#[isEmpty(payload)]">
+				<set-variable value="404" doc:name="httpStatus---404" doc:id="ff7b029f-3177-4759-a9a7-d8fa5ea1d133" variableName="httpStatus"/>
+				<ee:transform doc:name="Transform Message" doc:id="665ccb32-9efb-431d-b58c-9e1651546c2f" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "FAILED",
+    message: "Invalid account number. Account not found.",
+    accountNumber: vars.accountNumber
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise>
+				<logger level="INFO" doc:name="Account found" doc:id="6cd946e5-1ae3-4e63-82fd-2595bf4651dd" message="payload"/>
+				<snowflake:select doc:name="retrive salary detailes by accountNumber" doc:id="6fcbafce-341f-449b-938d-0d261f737625" config-ref="Snowflake_Config" >
+					<snowflake:sql ><![CDATA[SELECT SALARYID
+FROM SALARY_DETAILS
+WHERE ACCOUNTNUMBER = :ACCOUNTNUMBER
+AND DATE_TRUNC('MONTH', SALARYDATE) =
+    DATE_TRUNC('MONTH', TO_DATE(:SALARYDATE, 'YYYY-MM-DD'))
+LIMIT 1;]]></snowflake:sql>
+					<snowflake:input-parameters ><![CDATA[#[{
+		ACCOUNTNUMBER:vars.accountNumber,
+		SALARYDATE:vars.salaryDate
+}]]]></snowflake:input-parameters>
+				</snowflake:select>
+				<choice doc:name="Choice" doc:id="d57e3f3f-caa0-4824-ae01-21f26a8dc7e9">
+			<when expression="#[!isEmpty(payload)]">
+				<set-variable value="409" doc:name="httpStatus--409" doc:id="2d8b35d1-0054-4e63-9e5d-5fb6b9b6cc31" variableName="httpStatus" />
+				<ee:transform doc:name="salary already credited into database" doc:id="a6160671-77b4-47d3-b03e-25ba1d9a1023">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "FAILED",
+    errorCode: "SALARY_ALREADY_CREDITED",
+    message: "Salary has already been credited for the specified account for the current month.",
+    salaryId: vars.salaryId,
+    transactionId: vars.transactionId,
+    accountNumber: vars.accountNumber,
+    employerName: vars.employerName,
+    monthlySalary: vars.monthlySalary,
+    salaryDate: vars.salaryDate,
+    remarks: vars.remarks default null,
+    credited: false,
+    timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ssXXX"}
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			
+</when>
+					<otherwise>
+						<logger level="INFO" doc:name="before insert salary table" doc:id="ad294f89-086c-4c1e-85ae-ec460b9e4b59" message='"Salary = #[vars.monthlySalary], Employer = #[vars.employerName]'/>
+				<snowflake:insert doc:name="Insert salary detailes in database" doc:id="bf8937eb-bf2e-47f7-b241-b20eecdf25cd" config-ref="Snowflake_Config" >
+							<snowflake:sql ><![CDATA[INSERT INTO SALARY_DETAILS
+(
+    SALARYID,
+    ACCOUNTNUMBER,
+    EMPLOYERNAME,
+    MONTHLYSALARY,
+    SALARYDATE,
+    STATUS,
+    TRANSACTIONID,
+    REMARKS,
+    CREATEDDATE
+)
+VALUES
+(
+    :SALARYID,
+    :ACCOUNTNUMBER,
+    :EMPLOYERNAME,
+    :MONTHLYSALARY,
+    :SALARYDATE,
+    'PENDING',
+    :TRANSACTIONID,
+    :REMARKS,
+    CURRENT_TIMESTAMP()
+);]]></snowflake:sql>
+							<snowflake:input-parameters ><![CDATA[#[{
+	SALARYID:vars.salaryId,
+	ACCOUNTNUMBER:vars.accountNumber,
+	EMPLOYERNAME:vars.employerName,
+	MONTHLYSALARY:vars.monthlySalary,
+	SALARYDATE:vars.salaryDate,
+	TRANSACTIONID:vars.transactionId,
+	REMARKS:vars.remarks
+}]]]></snowflake:input-parameters>
+						</snowflake:insert>
+						<logger level="INFO" doc:name="after balance update in customer table" doc:id="de83a651-8691-4d1d-bc55-5f9c895d9240" message="=========after balance innsert salary detailes in database in salary  table===========" />
+						<snowflake:update doc:name="Update salary detailes after credit " doc:id="1b703aa4-f941-4e0a-a6b5-43ea4bae33d3" config-ref="Snowflake_Config" >
+							<snowflake:sql ><![CDATA[UPDATE BANK_CUSTOMER_DATA
+SET
+    BALANCE = COALESCE(BALANCE,0) + TO_NUMBER(:MONTHLYSALARY),
+    MONTHLYSALARY = TO_NUMBER(:MONTHLYSALARY),
+    TRANSACTIONS = ARRAY_APPEND(
+        COALESCE(TRANSACTIONS, ARRAY_CONSTRUCT()),
+        OBJECT_CONSTRUCT(
+            'accountNumber', ACCOUNTNUMBER,
+            'transactionType', 'SALARY_CREDIT',
+            'amount', TO_NUMBER(:MONTHLYSALARY),
+            'balanceAfterTransaction', COALESCE(BALANCE,0) + TO_NUMBER(:MONTHLYSALARY),
+            'salaryId', :SALARYID,
+            'transactionId', :TRANSACTIONID,
+            'timestamp', CURRENT_TIMESTAMP(),
+            'description', 'Monthly Salary Credited'
+        )
+    ),
+    LAST_TRANSACTION_DATE = CURRENT_TIMESTAMP()
+WHERE ACCOUNTNUMBER = :ACCOUNTNUMBER;]]></snowflake:sql>
+							<snowflake:input-parameters ><![CDATA[#[%dw 2.0
+output application/java
+---
+{
+    ACCOUNTNUMBER: vars.accountNumber,
+    MONTHLYSALARY: (vars.monthlySalary as Number),
+    SALARYID: vars.salaryId,
+    TRANSACTIONID: vars.transactionId
+}]]]></snowflake:input-parameters>
+						</snowflake:update>
+						<logger level="INFO" doc:name="After customer data db update" doc:id="41384ce7-6d76-44fb-90ff-ef66ca6f2500" message='=============After customer data db update============"Rows Updated = #[payload]'/>
+						<snowflake:update doc:name="Update status after update the status in main database" doc:id="20df293d-34cc-4cbe-83c5-46d1669ef7d4" config-ref="Snowflake_Config" >
+							<snowflake:sql ><![CDATA[UPDATE SALARY_DETAILS
+SET STATUS='CREDITED'
+WHERE SALARYID=:SALARYID;]]></snowflake:sql>
+							<snowflake:input-parameters ><![CDATA[#[{
+	"SALARYID": vars.salaryId
+}]]]></snowflake:input-parameters>
+						</snowflake:update>
+						<scatter-gather doc:name="Scatter-Gather" doc:id="d18b25bb-58f8-492c-a516-ee31726ec34e">
+							<route>
+								<logger level="INFO" doc:name="Before otp email sending to user" doc:id="678ac666-a3ec-494d-b807-cc75149aa220" message="======Before email sending to user========" />
+								<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;"&#10;&lt;!DOCTYPE html&gt;&#10;&lt;html&gt;&#10;&lt;head&gt;&#10;&lt;meta charset=\"UTF-8\"&gt;&#10;&lt;title&gt;Salary Credited Successfully&lt;/title&gt;&#10;&lt;/head&gt;&#10;&#10;&lt;body style=\"margin:0;padding:0;background:#f4f7fb;font-family:Arial,Helvetica,sans-serif;\"&gt;&#10;&#10;&lt;table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#f4f7fb;padding:40px 0;\"&gt;&#10;&lt;tr&gt;&#10;&lt;td align=\"center\"&gt;&#10;&#10;&lt;table width=\"650\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 5px 20px rgba(0,0,0,0.12);\"&gt;&#10;&#10;&lt;!-- Header --&gt;&#10;&lt;tr&gt;&#10;&lt;td style=\"background:#0B5ED7;padding:25px;color:white;\"&gt;&#10;&lt;h2 style=\"margin:0;font-size:28px;\"&gt;🏦 Universal Banking&lt;/h2&gt;&#10;&lt;p style=\"margin-top:8px;font-size:15px;color:#dfe9ff;\"&gt;&#10;Secure • Trusted • Digital Banking&#10;&lt;/p&gt;&#10;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;!-- Success Banner --&gt;&#10;&lt;tr&gt;&#10;&lt;td align=\"center\" style=\"padding:35px 30px 20px;\"&gt;&#10;&#10;&lt;div style=\"&#10;width:70px;&#10;height:70px;&#10;background:#28a745;&#10;border-radius:50%;&#10;line-height:70px;&#10;font-size:34px;&#10;color:white;&#10;margin:auto;&#10;\"&gt;&#10;✓&#10;&lt;/div&gt;&#10;&#10;&lt;h2 style=\"margin:20px 0 10px;color:#28a745;\"&gt;&#10;Salary Credited Successfully&#10;&lt;/h2&gt;&#10;&#10;&lt;p style=\"font-size:16px;color:#555;line-height:26px;\"&gt;&#10;Dear &lt;b&gt;Customer&lt;/b&gt;,&lt;br&gt;&lt;br&gt;&#10;&#10;Your monthly salary has been successfully credited to your account.&#10;Thank you for choosing &lt;b&gt;Universal Banking&lt;/b&gt;.&#10;&lt;/p&gt;&#10;&#10;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;!-- Salary Amount Card --&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td style=\"padding:0 35px 30px;\"&gt;&#10;&#10;&lt;table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\"&#10;style=\"background:#eef7ff;border-radius:10px;border:1px solid #d7e8ff;\"&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td align=\"center\" style=\"padding:30px;\"&gt;&#10;&#10;&lt;div style=\"font-size:14px;color:#666;\"&gt;&#10;SALARY CREDITED&#10;&lt;/div&gt;&#10;&#10;&lt;div style=\"&#10;font-size:40px;&#10;font-weight:bold;&#10;color:#0B5ED7;&#10;margin:12px 0;&#10;\"&gt;&#10;₹ $(vars.monthlySalary)&#10;&lt;/div&gt;&#10;&#10;&lt;div style=\"color:#28a745;font-weight:bold;font-size:18px;\"&gt;&#10;SUCCESS&#10;&lt;/div&gt;&#10;&#10;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;/table&gt;&#10;&#10;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;!-- Transaction Details --&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td style=\"padding:0 35px 30px;\"&gt;&#10;&#10;&lt;h3 style=\"margin-bottom:18px;color:#0B5ED7;\"&gt;&#10;Transaction Details&#10;&lt;/h3&gt;&#10;&#10;&lt;table width=\"100%\" cellpadding=\"12\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:15px;\"&gt;&#10;&#10;&lt;tr style=\"background:#fafafa;\"&gt;&#10;&lt;td&gt;&lt;b&gt;Account Number&lt;/b&gt;&lt;/td&gt;&#10;&lt;td align=\"right\"&gt;$(vars.accountNumber)&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;&lt;b&gt;Employer&lt;/b&gt;&lt;/td&gt;&#10;&lt;td align=\"right\"&gt;$(vars.employerName)&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr style=\"background:#fafafa;\"&gt;&#10;&lt;td&gt;&lt;b&gt;Salary Date&lt;/b&gt;&lt;/td&gt;&#10;&lt;td align=\"right\"&gt;$(vars.salaryDate)&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;&lt;b&gt;Transaction ID&lt;/b&gt;&lt;/td&gt;&#10;&lt;td align=\"right\"&gt;$(vars.transactionId)&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr style=\"background:#fafafa;\"&gt;&#10;&lt;td&gt;&lt;b&gt;Status&lt;/b&gt;&lt;/td&gt;&#10;&lt;td align=\"right\" style=\"color:#28a745;font-weight:bold;\"&gt;&#10;SUCCESS&#10;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;/table&gt;&#10;&#10;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;!-- Info Box --&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td style=\"padding:0 35px 30px;\"&gt;&#10;&#10;&lt;div style=\"&#10;background:#fff9e8;&#10;border-left:5px solid #ffc107;&#10;padding:18px;&#10;font-size:14px;&#10;line-height:24px;&#10;color:#555;&#10;border-radius:6px;&#10;\"&gt;&#10;&#10;&lt;b&gt;Important:&lt;/b&gt;&lt;br&gt;&#10;&#10;If you were not expecting this salary credit or notice any discrepancy,&#10;please contact Universal Banking Customer Care immediately.&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;!-- Button --&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td align=\"center\" style=\"padding-bottom:35px;\"&gt;&#10;&#10;&lt;a href=\"#\"&#10;style=\"&#10;background:#0B5ED7;&#10;color:white;&#10;padding:14px 32px;&#10;text-decoration:none;&#10;border-radius:6px;&#10;font-weight:bold;&#10;display:inline-block;&#10;\"&gt;&#10;View Account&#10;&lt;/a&gt;&#10;&#10;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;!-- Footer --&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td style=\"background:#f5f5f5;padding:25px;text-align:center;font-size:13px;color:#777;line-height:22px;\"&gt;&#10;&#10;&lt;b&gt;Universal Banking&lt;/b&gt;&lt;br&gt;&#10;&#10;Customer Care: 1800-123-4567&lt;br&gt;&#10;&#10;Email: support@universalbank.com&lt;br&gt;&lt;br&gt;&#10;&#10;This is an automated email. Please do not reply to this message.&lt;br&gt;&#10;&#10;© 2027 Universal Banking. All Rights Reserved.&#10;&#10;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;/table&gt;&#10;&#10;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&lt;/table&gt;&#10;&#10;&lt;/body&gt;&#10;&lt;/html&gt;&#10;"]' doc:name="emailbody" doc:id="ef20574b-753f-41e8-87db-d02736d5ddde" variableName="emailbody" />
+								<parse-template doc:name="Parse Template" doc:id="030b6221-2266-4156-bb7a-3a06d1197fd7">
+									<content>&lt;html&gt;
+&lt;head&gt;
+    &lt;style&gt;
+        body {
+            text-align: center;
+        }
+
+        table {
+            margin: 0 auto;
+            height: 20vh;
+            width: 40vh;
+        }
+
+        h1 {
+            color: green;
+        }
+        h6 {
+            color: red;
+        }
+    &lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+    &lt;h3&gt;#[vars.emailbody]&lt;/h3&gt;
+    
+&lt;/body&gt;
+&lt;/html&gt;
+</content>
+								</parse-template>
+								<try doc:name="Try" doc:id="c7aef36d-a1a9-472e-81d0-9ad989c147f9">
+									<email:send doc:name="otp email sent to the user" doc:id="f73a6f14-6e1d-4ea9-8a76-a6c4df7f04e2" config-ref="Email_SMTP" fromAddress="narsingbeesetti006@gmail.com" subject="#['Salary credited successfully from - ' ++ vars.employerName]">
+										<email:to-addresses>
+											<email:to-address value="#[vars.customerEmail]" />
+											<email:to-address value="support.realbank@gmail.com" />
+										</email:to-addresses>
+										<email:body contentType="text/html" />
+									</email:send>
+									<set-variable value="SENT" doc:name="emailStatus" doc:id="0ca3c0eb-5da9-4923-93c0-fec3dcd7ff93" variableName="emailStatus" />
+									<set-variable value="null" doc:name="emailErrorNull" doc:id="fa027e61-98df-4291-96d0-7978cf90893a" variableName="emailErrorNull" />
+									<error-handler>
+										<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="d2f022f1-e2f2-432f-8311-64e74eeb423e">
+											<set-variable value="FAILED" doc:name="emailStatus" doc:id="fa61004a-3aaf-4518-871c-a9b8190ca3d9" variableName="emailStatus" />
+											<set-variable value="#[error.description default 'Email notification failed']" doc:name="emailError" doc:id="dd259ebd-5f04-427a-b1d8-062c2012c4e5" variableName="emailError" />
+										</on-error-continue>
+									</error-handler>
+								</try>
+							</route>
+							<route>
+								<logger level="INFO" doc:name="Before salary credit send to whatsapp to respective user" doc:id="4bd98df9-e71a-4b62-8cb2-88e5499c48d0" message="=========Before salary credit send to whatsapp to respective user========" />
+								<try doc:name="Try" doc:id="5c07cf37-25cb-4ad1-bbe6-f2fe14b907d7">
+									<http:request method="POST" doc:name="Request send to whatsapp assistant" doc:id="20b2ba0a-f65e-4305-8afe-28983e3e6397" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" sendCorrelationId="ALWAYS">
+										<http:body><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+    token: p("ultramsg.token"),
+
+    to:
+        if ((vars.customerMobile default "") startsWith "91")
+            vars.customerMobile
+        else
+            "91" ++ (vars.customerMobile default ""),
+
+    body:
+        "Dear " ++
+        (vars.customerName default "Customer") ++
+        ",\n\n" ++
+
+        "Your salary has been successfully credited to your account.\n\n" ++
+
+        "Salary Details:\n" ++
+        "Amount: INR " ++
+        ((vars.monthlySalary default 0) as String) ++
+        "\n" ++
+
+        "Employer: " ++
+        (vars.employerName default "N/A") ++
+        "\n" ++
+
+        "Salary Date: " ++
+        ((vars.salaryDate default "") as String) ++
+        "\n" ++
+
+        "Transaction ID: " ++
+        (vars.transactionId default "N/A") ++
+        "\n\n" ++
+
+        "Thank you,\n" ++
+        "Universal Banking"
+}]]]></http:body>
+										<http:query-params><![CDATA[#[output application/json
+---
+{
+	token : "s4gyjlv0audzesjd"
+}]]]></http:query-params>
+									</http:request>
+									<set-variable value="SENT" doc:name="whatsappStatus" doc:id="1cd0aca6-fcac-4428-902a-8124cb759883" variableName="whatsappStatus" />
+									<set-variable value="null" doc:name="whatsappError" doc:id="0b8debcd-1e58-4923-afd8-17ba03fe1ccc" variableName="whatsappError" />
+									<error-handler>
+										<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="45fdc6ac-0d61-4f5e-af2c-c1d808b2eee0">
+											<set-variable value="FAILED" doc:name="whatsappStatus" doc:id="6f0d05de-2f7f-4959-a642-4e11e1c76a80" variableName="whatsappStatus" />
+											<set-variable value="#[error.description default 'WhatsApp notification failed']" doc:name="whatsappError" doc:id="cc247780-2886-4687-856b-c54fe79c9891" variableName="whatsappError" />
+										</on-error-continue>
+									</error-handler>
+								</try>
+								<logger level="INFO" doc:name="UltraMsg Response" doc:id="42158c72-54b8-4c4e-b0fa-c3ae3d568302" message="#[write(payload,'application/json')]" />
+							</route>
+						</scatter-gather>
+						<ee:transform doc:name="output" doc:id="e3114eeb-6ea4-4158-86aa-922d941ad08d">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "SUCCESS",
+    statusCode: 200,
+    message: "Salary credited successfully.",
+    timestamp: now() as String {
+        format: "yyyy-MM-dd'T'HH:mm:ssXXX"
+    },
+
+    data: {
+        salaryId: vars.salaryId,
+        transactionId: vars.transactionId,
+
+        accountNumber:
+            "******" ++
+            (vars.accountNumber[-4 to -1]),
+
+        employerName: vars.employerName,
+        monthlySalary: vars.monthlySalary,
+        salaryDate: vars.salaryDate,
+        remarks: vars.remarks,
+
+        credited: true,
+        salaryStatus: "CREDITED",
+
+        notifications: {
+
+            whatsapp: {
+                status: vars.whatsappStatus default "FAILED",
+                message:
+                    if ((vars.whatsappStatus default "FAILED") == "SENT")
+                        "Salary credit notification sent successfully via WhatsApp."
+                    else
+                        "Salary credited successfully, but WhatsApp notification could not be sent."
+            },
+
+            email: {
+                status: vars.emailStatus default "FAILED",
+                message:
+                    if ((vars.emailStatus default "FAILED") == "SENT")
+                        "Salary credit notification sent successfully via email."
+                    else
+                        "Salary credited successfully, but email notification could not be sent."
+            }
+        }
+    }
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<logger level="INFO" doc:name="Salary Response" doc:id="eb716035-566c-4380-a8f8-502ff31f1fc6" message="Salary Response : #[payload]" />
+			
+</otherwise>
+		</choice>
+			
+</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="Salary End flow" doc:id="df29c74c-6f51-4508-b33e-5352e2d6db4b" message="#[payload]"/>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="dd5bc104-9e8b-4651-86a9-99b9a5fdd443" >
+				<logger level="INFO" doc:name="salaryId" doc:id="5620aaa9-2e0e-49f1-9041-3dfeb2062b5b" message='"salaryId = #[vars.salaryId]'/>
+				<snowflake:update doc:name="Update" doc:id="a3a6a3f0-1d5d-458a-81d1-b84095932e4c" config-ref="Snowflake_Config">
+					<snowflake:sql ><![CDATA[UPDATE SALARY_DETAILS
+SET STATUS='FAILED'
+WHERE SALARYID=:SALARYID;]]></snowflake:sql>
+					<snowflake:input-parameters ><![CDATA[#[%dw 2.0
+output application/java
+---
+{
+    SALARYID: vars.salaryId
+}]]]></snowflake:input-parameters>
+				</snowflake:update>
+				<ee:transform doc:name="Transform Message" doc:id="ca2a0b33-aea4-41f5-8be4-1528fecb1ee5" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/java
+---
+{
+  "status": "FAILED",
+  "message": "Salary credit failed."
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</on-error-propagate>
+		</error-handler>
+    </flow>
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	</mule>

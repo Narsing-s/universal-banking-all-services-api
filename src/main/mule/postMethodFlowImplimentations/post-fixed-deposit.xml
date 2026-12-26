@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:snowflake="http://www.mulesoft.org/schema/mule/snowflake"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd">
+	
+	<flow name="post:\fixed-deposits:application\json:universal-banking-all-services-sapi-config">
+        <logger level="INFO" message="============Fixed Deposit Creation Started============" doc:name="Fixed Deposit Creation Started"/>
+		<set-variable value="#[payload.amount]" doc:name="amount" doc:id="c3098863-b3df-4c70-a343-f4ffac387e22" variableName="amount"/>
+		<set-variable value="#[payload.tenureMonths]" doc:name="tenureMonths" doc:id="9d1bfaf5-b4a2-4f63-90ac-bd6cba40953d" variableName="tenureMonths"/>
+		<set-variable value="#[payload.interestPayout]" doc:name="interestPayout" doc:id="0c0c248b-ee6d-4304-923f-b8fa0bd8855f" variableName="interestPayout"/>
+		<set-variable value="#[payload.accountNumber]" doc:name="accountNumber" doc:id="0a5ec533-d28c-4879-9d63-ca59e8681c23" variableName="accountNumber"/>
+		<set-variable value="#['FD' ++ (now() as String {format:'yyyyMMddHHmmss'})]" doc:name="depositId" doc:id="f4f2d3bc-2850-4cc7-ab13-193e440d2e11" variableName="depositId"/>
+		<snowflake:select doc:name="retrive customer detailes by accountNumber" doc:id="ec84416f-652f-4dab-bf19-2a94c7f2c7a5" config-ref="Snowflake_Config">
+			<snowflake:sql ><![CDATA[SELECT ACCOUNTNUMBER,
+       BALANCE
+FROM BANK_CUSTOMER_DATA
+WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER
+AND STATUS='ACTIVE']]></snowflake:sql>
+			<snowflake:input-parameters ><![CDATA[#[{
+	ACCOUNTNUMBER: vars.accountNumber
+}]]]></snowflake:input-parameters>
+		</snowflake:select>
+		<logger level="INFO" doc:name="log payload as json" doc:id="833f0107-661e-4ce5-8cc3-4ed025824bf4" message="#[write(payload,'application/json')]"/>
+		<choice doc:name="Choice" doc:id="459db7ee-17f4-45dc-8441-e72ea0d83e69" >
+			<when expression="#[isEmpty(payload)]">
+				<ee:transform doc:name="account not found" doc:id="7475bd22-adfa-4577-8cd7-3136cbaa9c20">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"message": "Account not found."
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<set-variable value="404" doc:name="httpStatus" doc:id="7b5d38c3-46bf-4a6b-bd7f-3f7d19becaaf" variableName="httpStatus"/>
+			</when>
+			<otherwise >
+				<set-variable value="#[payload[0].BALANCE]" doc:name="balance" doc:id="03788934-f9e5-442c-a056-35232e990309" variableName="balance"/>
+				<logger level="INFO" doc:name="Loggerinfo" doc:id="63ac2520-37af-4df4-9aff-0ce060c561c6" message="'Balance = #[vars.balance], Amount = #[vars.amount]'"/>
+				<choice doc:name="Choice" doc:id="3ea0e38e-2346-48e9-b68a-b1dacef50f74" >
+					<when expression="#[vars.balance &lt; vars.amount]">
+						<ee:transform doc:name="insuffficient balance" doc:id="f93aac49-19b0-4bb3-b46f-916e6add8c90">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"message":"Insufficient account balance."
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+						<set-variable value="400" doc:name="httpStatus" doc:id="076efe4e-fa15-4c34-b852-5987e49592e8" variableName="httpStatus"/>
+					
+</when>
+					<otherwise >
+						<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;if(vars.tenureMonths &lt;= 12)&#10;6.5&#10;else if(vars.tenureMonths &lt;= 24)&#10;6.75&#10;else&#10;7.0]" doc:name="interestRate" doc:id="431267e3-9962-4eb5-8d8e-de881ad2d49a" variableName="interestRate"/>
+						<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;vars.amount +&#10;(&#10;vars.amount *&#10;vars.interestRate *&#10;vars.tenureMonths&#10;/&#10;1200&#10;)]" doc:name="maturityAmount" doc:id="d8d2d06e-63e7-450b-b854-5c14a9c634b1" variableName="maturityAmount" />
+						<snowflake:select doc:name="maturity date from database" doc:id="e235e367-e9d9-45b9-aef3-bd5ebccbe353" config-ref="Snowflake_Config" >
+							<snowflake:sql ><![CDATA[SELECT DATEADD(MONTH, :TENUREMONTHS, CURRENT_DATE()) AS MATURITYDATE]]></snowflake:sql>
+							<snowflake:input-parameters ><![CDATA[#[{
+        TENUREMONTHS: vars.tenureMonths
+    }]]]></snowflake:input-parameters>
+						</snowflake:select>
+						<set-variable value="#[payload[0].MATURITYDATE]" doc:name="maturityDate" doc:id="c1fc0e81-9d49-4081-958a-dfb50eb82826" variableName="maturityDate"/>
+						<snowflake:update doc:name="Update debit amount" doc:id="a8edfe9f-7c1c-48a1-92fd-5396207a4b2e" config-ref="Snowflake_Config" >
+							<snowflake:sql ><![CDATA[UPDATE BANK_CUSTOMER_DATA
+SET BALANCE=BALANCE-:AMOUNT
+WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
+							<snowflake:input-parameters ><![CDATA[#[{
+	ACCOUNTNUMBER:vars.accountNumber,
+	AMOUNT:vars.amount
+}]]]></snowflake:input-parameters>
+						</snowflake:update>
+						<logger level="INFO" doc:name="After update database" doc:id="3ea4b545-6344-40e3-baaa-0e717faca644" message="============After update base============="/>
+						<snowflake:insert doc:name="Insert transation data into database" doc:id="adedbc5d-1dd7-4c59-8693-3d45b2399eba" config-ref="Snowflake_Config" >
+							<snowflake:sql ><![CDATA[INSERT INTO FIXED_DEPOSIT_DETAILS
+(
+DEPOSITID,
+ACCOUNTNUMBER,
+AMOUNT,
+TENUREMONTHS,
+INTERESTRATE,
+MATURITYAMOUNT,
+STARTDATE,
+MATURITYDATE,
+STATUS,
+INTERESTPAYOUT,
+CREATEDDATE
+)
+
+VALUES
+(
+:DEPOSITID,
+:ACCOUNTNUMBER,
+:AMOUNT,
+:TENUREMONTHS,
+:INTERESTRATE,
+:MATURITYAMOUNT,
+CURRENT_DATE(),
+DATEADD(MONTH,:TENUREMONTHS,CURRENT_DATE()),
+'ACTIVE',
+:INTERESTPAYOUT,
+CURRENT_TIMESTAMP()
+)]]></snowflake:sql>
+							<snowflake:input-parameters ><![CDATA[#[{
+	DEPOSITID:vars.depositId,
+	ACCOUNTNUMBER:vars.accountNumber,
+	AMOUNT:vars.amount,
+	TENUREMONTHS:vars.tenureMonths,
+	INTERESTRATE:vars.interestRate,
+	MATURITYAMOUNT:vars.maturityAmount,
+	maturityDate: vars.maturityDate,
+	INTERESTPAYOUT:vars.interestPayout
+}]]]></snowflake:input-parameters>
+						</snowflake:insert>
+						<ee:transform doc:name="Success Response" doc:id="8aa0ccc3-1ccb-4603-ba63-36e589799fdc" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    depositId: vars.depositId,
+    status: "ACTIVE",
+    maturityAmount: vars.maturityAmount,
+    maturityDate: vars.maturityDate,
+    message: "Fixed Deposit created successfully."
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+						<logger level="INFO" doc:name="Fixed Deposit Created Successfully" doc:id="54e271db-8251-4306-a2b5-4cddbadab4fe" message="========= Fixed Deposit Created Successfully ========="/>
+					</otherwise>
+				</choice>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="Fixed deposit End flow" doc:id="65d8fb78-0a01-4c1b-83e0-86302771faf0" message="#[payload]"/>
+    </flow>
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	</mule>

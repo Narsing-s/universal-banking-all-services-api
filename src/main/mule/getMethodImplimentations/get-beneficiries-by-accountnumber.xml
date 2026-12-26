@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:snowflake="http://www.mulesoft.org/schema/mule/snowflake"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd">
+	
+	
+	
+	<flow name="get:\beneficiaries:universal-banking-all-services-sapi-config">
+		<logger level="INFO" doc:name="Get Beneficiaries by accountNumber Started" doc:id="4b345b97-4d6b-4955-a2e5-768748da9faa" message="=========== Get Beneficiaries by accountNumber Started ==========="/>
+		<set-variable value="#[attributes.queryParams.accountNumber]" doc:name="accountNumber" doc:id="008f1199-e671-48a9-8d26-3c22291b3607" variableName="accountNumber"/>
+		<snowflake:select doc:name="retrive customer data by accountNumber" doc:id="33f84d75-5a2c-4d55-9e1e-52b6c33d9908" config-ref="Snowflake_Config">
+			<snowflake:sql ><![CDATA[SELECT ACCOUNTNUMBER
+FROM BANK_CUSTOMER_DATA
+WHERE ACCOUNTNUMBER = :ACCOUNTNUMBER
+AND STATUS='ACTIVE']]></snowflake:sql>
+			<snowflake:input-parameters ><![CDATA[#[{
+    ACCOUNTNUMBER: vars.accountNumber
+}]]]></snowflake:input-parameters>
+		</snowflake:select>
+		<choice doc:name="Choice" doc:id="c0defb58-ec3b-4544-9c98-9a4db95e41f9" >
+			<when expression="#[isEmpty(payload)]">
+				<ee:transform doc:name="account not found" doc:id="8a57720e-d90f-4510-a41d-04d622fe66b3" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "FAILED",
+    message: "Account not found."
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<snowflake:select doc:name="retrirve customer baneficiry deatiles by accountNumber" doc:id="e9f426c3-4c6a-4f8e-aa17-97856623fb65" config-ref="Snowflake_Config" >
+					<snowflake:sql ><![CDATA[SELECT
+    BENEFICIARYID,
+    BENEFICIARYNAME,
+    BENEFICIARYACCOUNT,
+    IFSCCODE,
+    BANKNAME,
+    NICKNAME,
+    STATUS,
+    CREATEDDATE
+FROM BENEFICIARY_DETAILS
+WHERE ACCOUNTNUMBER = :ACCOUNTNUMBER
+ORDER BY CREATEDDATE DESC]]></snowflake:sql>
+					<snowflake:input-parameters ><![CDATA[#[{
+    ACCOUNTNUMBER: vars.accountNumber
+}]]]></snowflake:input-parameters>
+				</snowflake:select>
+				<choice doc:name="Choice" doc:id="2c678520-c940-40e3-a14a-1c80032792c7" >
+					<when expression="#[isEmpty(payload)]">
+						<ee:transform doc:name="no baneficries found" doc:id="ae696822-a07b-47d2-852c-587f093313ef" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "FAILED",
+    message: "No beneficiaries found for this account."
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+					</when>
+					<otherwise >
+						<ee:transform doc:name="output mapping" doc:id="fd16ff85-5a30-48bd-a7d0-bf157e75a695" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload map (item) -> {
+    beneficiaryId: item.BENEFICIARYID,
+    beneficiaryName: item.BENEFICIARYNAME,
+    beneficiaryAccount: item.BENEFICIARYACCOUNT,
+    ifscCode: item.IFSCCODE,
+    bankName: item.BANKNAME,
+    nickname: item.NICKNAME,
+    status: item.STATUS,
+    createdDate: item.CREATEDDATE
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+						<logger level="INFO" doc:name="Get Beneficiaries by accountumber flow Completed" doc:id="9f80dc64-2f97-4b6e-b6f7-5e88010f2838" message="=========== Get Beneficiaries by accountumber flow Completed ==========="/>
+					</otherwise>
+				</choice>
+			
+</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="End Get Beneficiaries by accountumber flow Completed  flow" doc:id="2dbe8230-9cb1-4373-9b9b-b96c439ba45a" message="=================End Get Beneficiaries by accountumber flow Completed  flow=============#[payload]"/>
+    </flow>
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	</mule>

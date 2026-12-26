@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:snowflake="http://www.mulesoft.org/schema/mule/snowflake"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd">
+	
+	
+	
+	
+	<flow name="get:\salary\(salaryId):universal-banking-all-services-sapi-config">
+		<logger level="INFO" doc:name="Start get salary detailes by salaryid" doc:id="98bcba3f-c796-4222-983b-c07024216148" message="==========Start get salary detailes by salaryid============"/>
+		<set-variable value="#[attributes.uriParams.salaryId]" doc:name="salaryId" doc:id="9ed713d3-4e43-423b-b4e4-bec59fbd91e7" variableName="salaryId"/>
+		<snowflake:select doc:name="retrive customer detailes by salaryId" doc:id="577aeeb3-b288-4778-a7d0-c7d20e7cacd3" config-ref="Snowflake_Config">
+			<snowflake:sql ><![CDATA[SELECT
+    SALARYID,
+    ACCOUNTNUMBER,
+    EMPLOYERNAME,
+    MONTHLYSALARY,
+    SALARYDATE,
+    STATUS,
+    TRANSACTIONID,
+    REMARKS,
+    CREATEDDATE
+FROM SALARY_DETAILS
+WHERE SALARYID = :SALARYID]]></snowflake:sql>
+			<snowflake:input-parameters ><![CDATA[#[{
+    SALARYID : vars.salaryId
+}]]]></snowflake:input-parameters>
+		</snowflake:select>
+		<choice doc:name="Choice" doc:id="1898ea16-fa0c-4430-a787-f4a793e02907" >
+			<when expression="#[isEmpty(payload)]">
+				<set-variable value="404" doc:name="httpStatus---404" doc:id="77bf91cd-eac8-4526-a5d3-45d48d9f6731" variableName="httpStatus"/>
+				<ee:transform doc:name="output" doc:id="4b6c752e-f1ef-4d82-b1c1-5ac8a5170c73" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "FAILED",
+    message: "Salary details not found.",
+    accountNumber: vars.accountNumber,
+    salaryId: vars.salaryId,
+    month: vars.month,
+    year: vars.year
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<ee:transform doc:name="output" doc:id="d88cd2f1-52d4-4bbe-9777-f152b0cd861a" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "SUCCESS",
+    totalRecords: sizeOf(payload),
+    salaries:
+        payload map (item) -> {
+            salaryId: item.SALARYID,
+            accountNumber: item.ACCOUNTNUMBER,
+            employerName: item.EMPLOYERNAME,
+            monthlySalary: item.MONTHLYSALARY,
+            salaryDate: item.SALARYDATE,
+            status: item.STATUS,
+            transactionId: item.TRANSACTIONID,
+            remarks: item.REMARKS,
+            createdDate: item.CREATEDDATE
+        }
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<logger level="INFO" doc:name="End flow" doc:id="aae0ee3d-9aa9-4384-8ab3-e707c89954a1" message="Salary Details Response : #[payload]"/>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="End get salary detailes by salaryid flow" doc:id="a3521b88-c68b-4a00-beae-1a8836420569" message="#[payload]"/>
+    </flow>
+	
+	
+	
+	
+	
+	
+	
+	
+	</mule>

@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:snowflake="http://www.mulesoft.org/schema/mule/snowflake"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd">
+	
+	
+	<flow name="post:\payments\imps:application\json:universal-banking-all-services-sapi-config">
+        <logger level="INFO" message="===== Start IMPS money transfer =====" doc:name="Start IMPS money transfer"/>
+		<set-variable value="#[payload.fromAccount]" doc:name="fromAccount" doc:id="6ec43453-61e3-4ffd-9184-20369b17c6ee" variableName="fromAccount" />
+		<set-variable value="#[payload.beneficiaryAccount]" doc:name="beneficiaryAccount" doc:id="724586e6-dc60-43ac-b210-c30b48164387" variableName="beneficiaryAccount" />
+		<set-variable value="#[payload.beneficiaryName]" doc:name="beneficiaryName" doc:id="73862a1b-7586-4fba-a701-7c6f875e7921" variableName="beneficiaryName" />
+		<set-variable value="#[payload.ifscCode]" doc:name="ifscCode" doc:id="f69288b9-37c5-46b5-b29e-fe33d04eb683" variableName="ifscCode" />
+		<set-variable value="#[payload.amount]" doc:name="amount" doc:id="109b9edf-845e-4406-9f37-4a1560ff946d" variableName="amount" />
+		<set-variable value="#[payload.remarks]" doc:name="remarks" doc:id="81be773b-7549-42a7-a36e-d1c05c2297ce" variableName="remarks" />
+		<set-variable value="#['TXN' ++ (now() as String {format:'yyyyMMddHHmmssSSS'})]" doc:name="transactionId" doc:id="0a71b057-3356-4c9c-8b74-6e41553829ec" variableName="transactionId" />
+		<snowflake:select doc:name="retrive customer detailes by accountNumber" doc:id="3a47649d-a42b-46b7-a7c9-dffacf5a9a28" config-ref="Snowflake_Config">
+			<snowflake:sql ><![CDATA[SELECT ACCOUNTNUMBER,BALANCE
+FROM BANK_CUSTOMER_DATA
+WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
+			<snowflake:input-parameters ><![CDATA[#[{
+	ACCOUNTNUMBER: vars.fromAccount
+}]]]></snowflake:input-parameters>
+		</snowflake:select>
+		<choice doc:name="Choice" doc:id="d6bb5eff-90b4-43e7-9f1a-ab9ae080ffbf" >
+			<when expression="#[isEmpty(payload)]">
+				<ee:transform doc:name="source account not found" doc:id="54868c75-0065-47a2-89b0-6075ae044758" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	status:"FAILED",
+	message:"Source account not found."
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<set-variable value="#[payload[0].BALANCE]" doc:name="sourceBalance" doc:id="4ac867c8-e2ed-4352-9e34-79b09d03449d" variableName="sourceBalance"/>
+				<snowflake:select doc:name="retrive customer detailes by accountNumber" doc:id="dba8cc2c-54c5-4155-9aa9-a9cf6e7b6894" config-ref="Snowflake_Config" >
+					<snowflake:sql ><![CDATA[SELECT ACCOUNTNUMBER
+FROM BANK_CUSTOMER_DATA
+WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
+					<snowflake:input-parameters ><![CDATA[#[{
+	ACCOUNTNUMBER: vars.beneficiaryAccount
+}]]]></snowflake:input-parameters>
+				</snowflake:select>
+				<choice doc:name="Choice" doc:id="7d09ca94-a1f5-40cf-8ed7-080ab8d6f5d4" >
+					<when expression="#[isEmpty(payload)]">
+						<ee:transform doc:name="benificiary account not found" doc:id="cab1db02-8c24-4292-8e58-6c8833eb8c08" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	status:"FAILED",
+	message:"Beneficiary account not found."
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+					
+</when>
+					<otherwise >
+						<logger level="INFO" doc:name="Check Balance" doc:id="e19e8fb5-46d7-4ba4-88b9-116acccb8a4e" message="===========Check Balance============"/>
+						<choice doc:name="Choice" doc:id="652b4e21-521c-4ec7-b89c-08bc3a3ae65a" >
+							<when expression="#[vars.sourceBalance &lt; vars.amount]">
+								<ee:transform doc:name="insufficient balance" doc:id="2c441906-98b7-45a6-b7a1-091a6e0225eb" >
+									<ee:message >
+										<ee:set-payload ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	status:"FAILED",
+	message:"Insufficient balance."
+}]]></ee:set-payload>
+									</ee:message>
+								</ee:transform>
+							
+</when>
+							<otherwise >
+								<logger level="INFO" doc:name="Debit Source" doc:id="56de85b9-8d02-40a4-9fd9-7149f2ddc93c" message="==========Debit Source========="/>
+								<snowflake:update doc:name="Update deducted amount in main database" doc:id="945c0f83-a79f-4cb8-9b4d-1accaa1f1de0" config-ref="Snowflake_Config">
+									<snowflake:sql ><![CDATA[UPDATE BANK_CUSTOMER_DATA
+SET BALANCE = BALANCE - :AMOUNT
+WHERE ACCOUNTNUMBER = :ACCOUNTNUMBER]]></snowflake:sql>
+									<snowflake:input-parameters ><![CDATA[#[{
+	AMOUNT: vars.amount,
+	ACCOUNTNUMBER: vars.fromAccount
+}]]]></snowflake:input-parameters>
+								</snowflake:update>
+								<snowflake:update doc:name="Update deducted amount in main database" doc:id="8bd38cbc-b55d-4075-8874-b7851aa58953" config-ref="Snowflake_Config" >
+									<snowflake:sql ><![CDATA[UPDATE BANK_CUSTOMER_DATA
+SET BALANCE = BALANCE - :AMOUNT
+WHERE ACCOUNTNUMBER = :ACCOUNTNUMBER]]></snowflake:sql>
+									<snowflake:input-parameters ><![CDATA[#[{
+	AMOUNT: vars.amount,
+	ACCOUNTNUMBER: vars.fromAccount
+}]]]></snowflake:input-parameters>
+								</snowflake:update>
+								<logger level="INFO" doc:name="Credit Beneficiary" doc:id="b393df4a-576a-4aa8-9feb-114d6bbc7346" message="========Credit Beneficiary============"/>
+								<snowflake:update doc:name="Update balance detailes after debit" doc:id="f8028cf8-cc2c-4bc0-831b-87cb5fe5d696" config-ref="Snowflake_Config" >
+									<snowflake:sql ><![CDATA[UPDATE BANK_CUSTOMER_DATA
+SET BALANCE = BALANCE + :AMOUNT
+WHERE ACCOUNTNUMBER = :ACCOUNTNUMBER]]></snowflake:sql>
+									<snowflake:input-parameters ><![CDATA[#[{
+	AMOUNT: vars.amount,
+	ACCOUNTNUMBER: vars.beneficiaryAccount
+}]]]></snowflake:input-parameters>
+								</snowflake:update>
+								<logger level="INFO" doc:name="Insert Transaction" doc:id="fafdc16f-fdeb-49c7-8897-39e7f95a19bc" message="===========Insert Transaction============="/>
+								<snowflake:insert doc:name="Insert money transfer detiles into the database" doc:id="559460fa-8203-408f-9bcd-7556e5a038d1" config-ref="Snowflake_Config" >
+									<snowflake:sql ><![CDATA[INSERT INTO MONEY_TRANSFER_DETAILS
+(
+TRANSACTIONID,
+FROMACCOUNT,
+BENEFICIARYACCOUNT,
+BENEFICIARYNAME,
+IFSCCODE,
+TRANSFERMODE,
+AMOUNT,
+REMARKS,
+STATUS,
+TRANSACTIONDATE
+)
+VALUES
+(
+:TRANSACTIONID,
+:FROMACCOUNT,
+:BENEFICIARYACCOUNT,
+:BENEFICIARYNAME,
+:IFSCCODE,
+'IMPS',
+:AMOUNT,
+:REMARKS,
+'SUCCESS',
+CURRENT_TIMESTAMP()
+)]]></snowflake:sql>
+									<snowflake:input-parameters ><![CDATA[#[{
+	TRANSACTIONID: vars.transactionId,
+	FROMACCOUNT: vars.fromAccount,
+	BENEFICIARYACCOUNT: vars.beneficiaryAccount,
+	BENEFICIARYNAME: vars.beneficiaryName,
+	IFSCCODE: vars.ifscCode,
+	AMOUNT: vars.amount,
+	REMARKS: vars.remarks
+}]]]></snowflake:input-parameters>
+								</snowflake:insert>
+								<ee:transform doc:name="output" doc:id="6d42b707-2755-42a1-910e-20492de9555c" >
+									<ee:message >
+										<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	transactionId: vars.transactionId,
+	status: "SUCCESS",
+	amount: vars.amount,
+	timestamp: now(),
+	message: "IMPS transfer completed successfully."
+}]]></ee:set-payload>
+									</ee:message>
+								</ee:transform>
+								<logger level="INFO" doc:name="End IMPS money transfer" doc:id="6ea1c137-a7c3-4c3e-a4b9-2814a0a07e0a" message="==== End IMPS money transfer====="/>
+							</otherwise>
+						</choice>
+					</otherwise>
+				</choice>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="IMPS End flow" doc:id="5849213f-770d-441f-a686-c2b3a85ccb3f" message="#[payload]"/>
+    </flow>
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	</mule>

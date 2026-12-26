@@ -1,0 +1,273 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:sns="http://www.mulesoft.org/schema/mule/sns"
+	xmlns:snowflake="http://www.mulesoft.org/schema/mule/snowflake"
+	xmlns:email="http://www.mulesoft.org/schema/mule/email"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd
+http://www.mulesoft.org/schema/mule/sns http://www.mulesoft.org/schema/mule/sns/current/mule-sns.xsd">
+	
+	
+	<flow name="post:\accounts\(accountNumber)\deposit:application\json:universal-banking-all-services-sapi-config">
+		<logger level="INFO" doc:name="Deposite flow started" doc:id="6bcb463d-b2ff-42da-a4f1-43cbdcf0c8ef" message="-----------------------------Deposit Flow triggred----------------------------" />
+		<set-variable value="#[attributes.uriParams.accountNumber]" doc:name="accountNumber for the respective user" doc:id="da677df5-38bb-4a8f-a4bb-42b1b24a34a4" variableName="accountNumber" />
+		<set-variable value="#[(payload.amount default 0) as Number]" doc:name="amount requested by user" doc:id="ab671ca2-4b7b-4c55-bc5d-13116704b488" variableName="amount" />
+		<snowflake:select doc:name="Verify account deatiles are exist in database or not" doc:id="ab24267d-be8d-49e8-997b-0837ecc16c1e" config-ref="Snowflake_Config">
+			<snowflake:sql ><![CDATA[select * from bank_customer_data where accountNumber = :accountNumber]]></snowflake:sql>
+			<snowflake:input-parameters ><![CDATA[#[{
+  "accountNumber": attributes.uriParams.accountNumber
+}]]]></snowflake:input-parameters>
+		</snowflake:select>
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;var inp = []&#10;---&#10;inp&lt;&lt;payload reduce ((item, accumulator) -&gt; item)]" doc:name="inputpayload which is send by user" doc:id="ddadefd3-0ea4-4661-b59d-eee5218c7ce6" variableName="inputpayload" />
+		<choice doc:name="" doc:id="2af85b60-47fa-4dfb-866d-eac15f19dc3b" >
+			<when expression="#[sizeOf(payload) == 1]" >
+				<set-variable value="#[payload.EMAIL[0]]" doc:name="email" doc:id="d9a72f14-e5f0-45fb-a83c-ac2527a0554d" variableName="email" />
+				<logger level="INFO" doc:name="record found with the requested user data" doc:id="38059e58-f2e8-4105-8d7a-0fae7fb0728f" message="========record found with the requested user data before update database============" />
+				<snowflake:update doc:name="Update the deposited amount in the database" doc:id="cb44f736-fb9a-42c8-a13c-8fe7a6c9c7e8" config-ref="Snowflake_Config">
+					<snowflake:sql><![CDATA[UPDATE MYDATABASE.PUBLIC.BANK_CUSTOMER_DATA
+SET
+    BALANCE = COALESCE(BALANCE, 0) + :amount,
+
+    TRANSACTIONS = ARRAY_APPEND(
+        COALESCE(TRANSACTIONS, ARRAY_CONSTRUCT()),
+        OBJECT_CONSTRUCT(
+            'accountNumber', ACCOUNTNUMBER,
+            'transactionType', 'DEPOSIT',
+            'amount', :amount,
+            'balanceAfterTransaction', COALESCE(BALANCE, 0) + :amount,
+            'timestamp', CURRENT_TIMESTAMP()
+        )
+    ),
+
+    LAST_TRANSACTION_DATE = CURRENT_TIMESTAMP()
+
+WHERE ACCOUNTNUMBER = :accountNumber;]]></snowflake:sql>
+					<snowflake:input-parameters><![CDATA[#[{
+            accountNumber: vars.accountNumber,
+            amount: vars.amount
+        }]]]></snowflake:input-parameters>
+				</snowflake:update>
+				<logger level="INFO" doc:name="After update Databse the deposted amount updated successfully" doc:id="989ea26c-f1b5-44c3-8bc1-eea4f776cc72" message="=================Deposted amout updated successfully===========" />
+				<choice doc:name="Choice" doc:id="fac7a592-44ff-46eb-8f55-fb80aa44ab4a">
+					<when expression="#[payload.affectedRows &gt;= 1]">
+						<logger level="INFO" doc:name="Before send an email" doc:id="37b1ec09-ba82-447f-8106-fc6c8e32a8b3" message="--------------------------------------------Before send an email--------------------------------------#[payload]"/>
+						<snowflake:select doc:name="retrive accounts detailes by accountNumber" doc:id="9627b332-5ab0-4381-9c62-53cb4ece0410" config-ref="Snowflake_Config">
+							<snowflake:sql><![CDATA[SELECT *
+FROM BANK_CUSTOMER_DATA
+WHERE ACCOUNTNUMBER = :accountNumber;]]></snowflake:sql>
+							<snowflake:input-parameters><![CDATA[#[{
+	"accountNumber": vars.accountNumber
+}]]]></snowflake:input-parameters>
+						</snowflake:select>
+						<set-variable value='#["TXN-" ++ (now() as String {format: "yyyyMMddHHmmss"})]' doc:name="transactionId" doc:id="fa9bccca-587b-4115-9714-32ad4b1d4abb" variableName="transactionId" />
+						<set-variable value="#[payload[0].BANKNAME as String]" doc:name="BANKNAME" doc:id="66852f21-b51e-4d86-93f8-c8b6a972ba36" variableName="BANKNAME" />
+						<set-variable value="#[payload[0].BALANCE as String]" doc:name="BALANCE" doc:id="d7f2f924-6428-48ab-8fe4-a8c2292a63cd" variableName="BALANCE" />
+						<scatter-gather doc:name="Scatter-Gather" doc:id="3db45bfe-370d-44dd-a752-661ae9af5a83">
+					<route>
+						<set-variable value="#[vars.inputpayload.MOBILENUMBER[0] as String]" doc:name="mobileNumber" doc:id="730aa125-5280-468b-bcfa-4000e77ede5e" variableName="mobileNumber" />
+						<set-variable value="+16293308622" doc:name="fromaddress" doc:id="a3e3a6fe-ba30-4e42-8362-a19e0ca11d9c" variableName="fromaddress" />
+						<scatter-gather doc:name="Scatter-Gather" doc:id="6b900cb3-974d-4c86-bafe-8b31e0f7f9d2">
+							<route>
+								<logger level="INFO" doc:name="Before Ultramsg service" doc:id="f6a4b26f-a7ec-47f4-ab1d-ea6220ca586e" message="===========Before Ultramsg service===========" />
+								<http:request method="POST" doc:name="Request send to the ultramsg services to send message to the respective users " doc:id="08301dd5-acb4-438b-a810-60e4b004ec14" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat">
+									<http:body><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+    token: vars.token,
+    to: vars.mobileNumber,
+    body:
+        "🏦 *" ++ (vars.inputpayload.BANKNAME[0] default "Real Bank") ++ "*\n\n" ++
+        "✅ *Deposit Successful*\n\n" ++
+        "Dear *" ++ (vars.inputpayload.FULLNAME[0] default "Customer") ++ "*,\n\n" ++
+        "We are pleased to inform you that your deposit has been credited successfully.\n\n" ++
+        "📄 *Transaction Details*\n" ++
+        "━━━━━━━━━━━━━━━\n" ++
+        "💳 Account : " ++ ((vars.dbAccount[0].ACCOUNTNUMBER default vars.accountNumber) as String) ++ "\n" ++
+        "🆔 Transaction ID : " ++ (vars.transactionId as String) ++ "\n" ++
+        "💰 Amount Credited : ₹" ++ ((vars.amount default 0) as String) ++ "\n" ++
+        "🏦 Available Balance : ₹" ++ ((vars.BALANCE default 0) as String) ++ "\n" ++
+        "📅 Date : " ++ ((now()) as String {format:"dd-MMM-yyyy hh:mm a"}) ++ "\n" ++
+        "✅ Status : SUCCESS\n\n" ++
+        "Thank you for banking with *" ++ (vars.inputpayload.BANKNAME[0] default "Real Bank") ++ "*.\n\n" ++
+        "🔒 Never share your OTP or ATM PIN with anyone.\n\n" ++
+        "Regards,\n" ++
+        "*Customer Relationship Team*"
+}]]]></http:body>
+									<http:query-params><![CDATA[#[output application/json
+---
+{
+	token : "s4gyjlv0audzesjd"
+}]]]></http:query-params>
+								</http:request>
+								<logger level="INFO" doc:name="UltraMsg Response" doc:id="1be32669-b12c-4596-9199-4449edd04c37" message="#[write(payload,'application/json')]" />
+							</route>
+							<route>
+								<logger level="INFO" doc:name="Before AWS SNS connector" doc:id="ce8b2309-bb35-4d2f-b346-23c832d2e082" message="=============Before AWS SNS connector==========" />
+								<sns:publish doc:name="Publish the request mesg into sns services and sent to the respective users" doc:id="22ffd777-9efa-46de-b046-ea89c5ab877d" config-ref="Amazon_SNS_configuration" phoneNumber='#["+91" ++ vars.mobileNumber]'>
+									<sns:message><![CDATA[#[%dw 2.0
+output application/java
+
+---
+"🏦 " ++ (vars.inputpayload.BANKNAME[0] default "Real Bank") ++ "\n\n" ++
+"✅ DEPOSIT SUCCESSFUL\n\n" ++
+"Dear " ++ (vars.inputpayload.FULLNAME[0] default "Customer") ++ ",\n\n" ++
+"Your deposit transaction has been completed successfully.\n\n" ++
+"Transaction Details\n" ++
+"------------------------------\n" ++
+"Account Number : " ++ ((vars.dbAccount[0].ACCOUNTNUMBER default vars.accountNumber) as String) ++ "\n" ++
+"Transaction ID : " ++ (vars.transactionId as String) ++ "\n" ++
+"Amount Credited : ₹" ++ ((vars.amount default 0) as String) ++ "\n" ++
+"Available Balance : ₹" ++ ((vars.db.BALANCE[0] default 0) as String) ++ "\n" ++
+"Date & Time : " ++ ((now()) as String {format:"dd-MMM-yyyy hh:mm a"}) ++ "\n" ++
+"Status : SUCCESS\n\n" ++
+"Thank you for banking with " ++ (vars.inputpayload.BANKNAME[0] default "Real Bank") ++ ".\n\n" ++
+"Security Tip: Never share your OTP, ATM PIN or CVV with anyone.\n\n" ++
+"Regards,\n" ++
+"Customer Relationship Team\n" ++
+(vars.inputpayload.BANKNAME[0] default "Real Bank")]]]></sns:message>
+								</sns:publish>
+								<logger level="INFO" doc:name="SNS Response" doc:id="0463fd45-a998-432f-b66b-004822471188" message="#[payload]" />
+							</route>
+							<route>
+								<logger level="INFO" doc:name="Befrore twiliomessage services" doc:id="a954c4d9-2c5c-4bf6-a039-ea34b3e6eb77" message="=============Befrore exotel message services=======" />
+								<http:request method="POST" doc:name="calling twilio messaging services and the messages sent to the respective users" doc:id="54006dac-0b25-4dff-8dd2-f0c66f2e20f6" config-ref="HTTP_Request_configuration1" path="/2010-04-01/Accounts/${twilio.accountSid}/Messages.json">
+									<http:body><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+    From: vars.fromaddress,
+    To: "+91" ++ (vars.mobileNumber as String),
+    Body:
+        "Deposit Successful\n\n" ++
+        "Dear " ++ (vars.db[0].FULLNAME as String) ++ ",\n" ++
+        "Amount: ₹" ++ (vars.amount as String) ++ "\n" ++
+        "Balance: ₹" ++ (vars.balance as String) ++ "\n" ++
+        "Txn ID: " ++ vars.transactionId
+}]]]></http:body>
+								</http:request>
+								<logger level="INFO" doc:name="After twiliomessage services response" doc:id="a08d1f95-eb9f-431a-ab96-6f2893f547d7" message="=============After exotel message services response===========" />
+							
+</route>
+						
+</scatter-gather>
+					</route>
+					<route>
+						<set-variable value="#[%dw 2.0&#10;output application/java&#10;&#10;var account = vars.dbAccount[0] default {}&#10;&#10;---&#10;&quot;&lt;!DOCTYPE html&gt;&#10;&lt;html&gt;&#10;&lt;head&gt;&#10;&lt;meta charset='UTF-8'&gt;&#10;&lt;title&gt;Deposit Successful&lt;/title&gt;&#10;&#10;&lt;style&gt;&#10;body{&#10;margin:0;&#10;padding:0;&#10;background:#f4f7fb;&#10;font-family:Arial,Helvetica,sans-serif;&#10;}&#10;&#10;.container{&#10;max-width:650px;&#10;margin:40px auto;&#10;background:#fff;&#10;border-radius:12px;&#10;overflow:hidden;&#10;box-shadow:0 8px 25px rgba(0,0,0,.12);&#10;}&#10;&#10;.header{&#10;background:linear-gradient(90deg,#0047AB,#0066ff);&#10;color:#fff;&#10;padding:30px;&#10;text-align:center;&#10;}&#10;&#10;.logo{&#10;font-size:30px;&#10;font-weight:bold;&#10;}&#10;&#10;.success{&#10;padding:35px;&#10;text-align:center;&#10;}&#10;&#10;.success-icon{&#10;width:90px;&#10;height:90px;&#10;line-height:90px;&#10;background:#16a34a;&#10;border-radius:50%;&#10;margin:auto;&#10;font-size:42px;&#10;color:#fff;&#10;}&#10;&#10;.success h2{&#10;color:#16a34a;&#10;}&#10;&#10;.card{&#10;margin:25px;&#10;border:1px solid #ddd;&#10;border-radius:10px;&#10;overflow:hidden;&#10;}&#10;&#10;.card-header{&#10;background:#0047AB;&#10;color:#fff;&#10;padding:15px;&#10;font-size:18px;&#10;font-weight:bold;&#10;}&#10;&#10;table{&#10;width:100%;&#10;border-collapse:collapse;&#10;}&#10;&#10;td{&#10;padding:14px;&#10;border-bottom:1px solid #eee;&#10;}&#10;&#10;.label{&#10;font-weight:bold;&#10;color:#555;&#10;width:45%;&#10;}&#10;&#10;.value{&#10;text-align:right;&#10;}&#10;&#10;.amount{&#10;color:#16a34a;&#10;font-size:22px;&#10;font-weight:bold;&#10;}&#10;&#10;.footer{&#10;padding:25px;&#10;text-align:center;&#10;background:#f8fafc;&#10;font-size:13px;&#10;color:#666;&#10;}&#10;&lt;/style&gt;&#10;&#10;&lt;/head&gt;&#10;&#10;&lt;body&gt;&#10;&#10;&lt;div class='container'&gt;&#10;&#10;&lt;div class='header'&gt;&#10;&#10;&lt;div class='logo'&gt;&#10;🏦 &quot; ++ ((vars.inputpayload.BANKNAME[0] default &quot;N/A&quot;) as String) ++ &quot;&#10;&lt;/div&gt;&#10;&#10;Deposit Notification&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='success'&gt;&#10;&#10;&lt;div class='success-icon'&gt;✓&lt;/div&gt;&#10;&#10;&lt;h2&gt;Deposit Successful&lt;/h2&gt;&#10;&#10;&lt;p&gt;Your amount has been credited successfully.&lt;/p&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='card'&gt;&#10;&#10;&lt;div class='card-header'&gt;&#10;Transaction Summary&#10;&lt;/div&gt;&#10;&#10;&lt;table&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td class='label'&gt;Customer Name&lt;/td&gt;&#10;&lt;td class='value'&gt;&quot; ++ ((vars.inputpayload.FULLNAME[0] default &quot;N/A&quot;) as String) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td class='label'&gt;Account Number&lt;/td&gt;&#10;&lt;td class='value'&gt;&quot; ++ ((account.ACCOUNTNUMBER default vars.accountNumber) as String) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td class='label'&gt;Transaction ID&lt;/td&gt;&#10;&lt;td class='value'&gt;&quot; ++ ((vars.transactionId default &quot;N/A&quot;) as String) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td class='label'&gt;Transaction Type&lt;/td&gt;&#10;&lt;td class='value'&gt;Deposit&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td class='label'&gt;Amount&lt;/td&gt;&#10;&lt;td class='value amount'&gt;₹&quot; ++ ((vars.amount default 0) as String) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td class='label'&gt;Available Balance&lt;/td&gt;&#10;&lt;td class='value'&gt;₹&quot; ++ ((vars.BALANCE default 0) as String) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td class='label'&gt;Date &amp; Time&lt;/td&gt;&#10;&lt;td class='value'&gt;&quot; ++ ((now()) as String {format:'dd-MMM-yyyy hh:mm a'}) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td class='label'&gt;Status&lt;/td&gt;&#10;&lt;td class='value' style='color:green;font-weight:bold;'&gt;SUCCESS&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;/table&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='footer'&gt;&#10;&#10;&lt;b&gt;Real Bank&lt;/b&gt;&lt;br/&gt;&#10;&#10;Customer Care : +91 9494207062&lt;br/&gt;&#10;&#10;support@realbank.com&lt;br/&gt;&lt;br/&gt;&#10;&#10;© 2026 Real Bank&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/body&gt;&#10;&#10;&lt;/html&gt;&quot;]" doc:name="emailBody" doc:id="48357582-6f13-4577-8d85-bc6a006196d4" variableName="emailBody" />
+						<parse-template doc:name="Parse Template" doc:id="7bb4d677-238e-4220-bda1-fcbd9997ddf1">
+									<content>&lt;html&gt;
+&lt;head&gt;
+    &lt;style&gt;
+        body {
+            text-align: center;
+        }
+
+        table {
+            margin: 0 auto;
+            height: 20vh;
+            width: 40vh;
+        }
+
+        h1 {
+            color: green;
+        }
+        h6 {
+            color: red;
+        }
+    &lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+    &lt;h3&gt;#[vars.emailBody]&lt;/h3&gt;
+    
+&lt;/body&gt;
+&lt;/html&gt;
+</content>
+								</parse-template>
+						<email:send doc:name="Email Send deposit amount" doc:id="51e05bca-e750-4e56-a193-453c5a376235" config-ref="Email_SMTP" fromAddress="narsingbeesetti006@gmail.com" subject='#["Amount Depoist is successful Today! - " ++ vars.BANKNAME]'>
+									<email:to-addresses>
+										<email:to-address value="#[vars.inputpayload.EMAIL[0]]" />
+										<email:to-address value="support.realbank@gmail.com" />
+									</email:to-addresses>
+									<email:body contentType="text/html" encoding="UTF-8" />
+								</email:send>
+						<logger level="INFO" doc:name="email sent successfully" doc:id="edc4a40b-d99e-439e-b8bc-f7897118b346" message="----------------------------------------email sent successfully-----------------------------------------" />
+					</route>
+				
+</scatter-gather>
+					</when>
+					<otherwise >
+						<ee:transform doc:name="update won't happend" doc:id="f90c69c4-16bb-45f7-b45e-37444d9b5464" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+  status: 
+    "Account is identified but Amount deposited failed for Account Number - " 
+    ++ vars.inputpayload.ACCOUNTNUMBER[0] as String
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+					</otherwise>
+				</choice>
+				<ee:transform doc:name="output" doc:id="a695d304-8b48-4e31-aa28-48a99f8f1b86" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"status": "Success",
+	"statusCode": 200,
+	"message": "Amount deposited successfully done for the Account Number - " ++ vars.accountNumber as String,
+	"data": {
+		"transactionId": vars.transactionId,
+		"currency": "INR",
+		amount: vars.amount,
+        balance: vars.BALANCE,
+		'type': 'Deposit',
+	     "timestamp": now()
+	}
+
+}
+]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<logger level="INFO" doc:name="End Deposite Flow" doc:id="6ac04019-d282-4570-a0dd-3eed04f59de5" message="#[payload]" />
+			
+</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Record not Found for the given input" doc:id="8f884934-64e4-4355-9060-3c401d7cba51" message="============Record not Found for the given input========="/>
+				<ee:transform doc:name="output" doc:id="085f9d07-e1c9-45ce-bb0a-91db1f75b410">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var accNo = vars.inputpayload.ACCOUNTNUMBER[0] as String
+var bank  = vars.inputpayload.BANKNAME[0] as String
+---
+{
+  errorCode: "ACCOUNT_NOT_FOUND",
+  message: "Your account number " ++ accNo ++ 
+           " does not exist in bank " ++ bank ++ 
+           ". Please try with a different account number."
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			
+</otherwise>
+		</choice>
+    </flow>
+	
+	
+	
+	
+	
+	
+	
+	
+	
+	</mule>

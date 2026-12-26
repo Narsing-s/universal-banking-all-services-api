@@ -1,0 +1,28 @@
+http:
+ listner:
+  host: "localhost"
+  port: "8081"
+ requester:
+  host: "api.ultramsg.com"
+  method: "POST"
+  path: "/instance184029/messages/chat"
+
+db:
+ sf:
+  name: "LEKYECN-KL78093"
+  warehouse: "COMPUTE_WH"
+  database: "MYDATABASE"
+  schema: "PUBLIC"
+  user: "UNIVERSALBANK"
+  password: "Universalbank@006"
+  role: "ACCOUNTADMIN"
+  
+email:
+ host: "smtp.gmail.com"
+ port: "587"
+ username: "narsingbeesetti22@gmail.com"
+ password: "bekj eaox judi cxfw"
+ 
+api:
+  name: "universal-banking-all-services-sapi"
+  version: "1.0.0"

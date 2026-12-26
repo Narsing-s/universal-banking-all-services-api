@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:snowflake="http://www.mulesoft.org/schema/mule/snowflake"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd">
+	
+	
+	<flow name="post:\payments\rtgs:application\json:universal-banking-all-services-sapi-config">
+        <logger level="INFO" message="===== Start RTGS money transfer=====" doc:name=" Start RTGS money transfer"/>
+		<set-variable value="#[payload.fromAccount]" doc:name="fromAccount" doc:id="c32322b5-4bcf-4f8e-af88-4002486085e4" variableName="fromAccount" />
+		<set-variable value="#[payload.beneficiaryAccount]" doc:name="beneficiaryAccount" doc:id="346831ce-443d-4ebb-bade-8f3363c5e27c" variableName="beneficiaryAccount" />
+		<set-variable value="#[payload.beneficiaryName]" doc:name="beneficiaryName" doc:id="509f5f16-b1ac-4e7c-b85e-d806540bcab8" variableName="beneficiaryName" />
+		<set-variable value="#[payload.ifscCode]" doc:name="ifscCode" doc:id="95224a53-3990-4488-ae42-c2e1d559514f" variableName="ifscCode" />
+		<set-variable value="#[payload.amount]" doc:name="amount" doc:id="8dc2e498-5958-4250-900d-a02c8f6bbc6a" variableName="amount" />
+		<set-variable value="#[payload.remarks]" doc:name="remarks" doc:id="a39a8cc8-83b2-4b92-bb82-a84d7c7cbfa4" variableName="remarks" />
+		<set-variable value="#['TXN' ++ (now() as String {format:'yyyyMMddHHmmssSSS'})]" doc:name="transactionId" doc:id="3890ffa8-0694-430d-a3e8-ff577df3282c" variableName="transactionId" />
+		<choice doc:name="Choice" doc:id="ac365994-679d-4916-8d80-bf4c050a3d2a" >
+			<when expression="#[vars.amount &lt; 200000]">
+				<ee:transform doc:name="minimum RTGS transfer 2 lakhs" doc:id="4c146854-0d2b-49a6-be26-b5f78e02fb05" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	status: "FAILED",
+	message: "Minimum RTGS transfer amount is ₹2,00,000."
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Check Source Account" doc:id="52a91a25-e332-4a47-a436-740a08547148" message="============Check Source Account=============="/>
+				<snowflake:select doc:name="retrive customer detailes by accountNumber" doc:id="c9152d32-840a-4860-bdd6-6878bcc503c3" config-ref="Snowflake_Config">
+					<snowflake:sql ><![CDATA[SELECT ACCOUNTNUMBER,BALANCE
+FROM BANK_CUSTOMER_DATA
+WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
+					<snowflake:input-parameters ><![CDATA[#[{
+	ACCOUNTNUMBER: vars.fromAccount
+}]]]></snowflake:input-parameters>
+				</snowflake:select>
+				<choice doc:name="Choice" doc:id="2d7e9a11-9538-46e1-a523-948f664e9498" >
+					<when expression="#[isEmpty(payload)]">
+						<ee:transform doc:name="source account not found" doc:id="a0e59a41-5638-48fe-be23-666128a3910b" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	status:"FAILED",
+	message:"Source account not found."
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+					</when>
+					<otherwise >
+						<set-variable value="#[payload[0].BALANCE]" doc:name="sourceBalance" doc:id="d249b59c-c874-4d6a-869e-41c8c53fab76" variableName="sourceBalance"/>
+						<logger level="INFO" doc:name="Check Beneficiary" doc:id="edb40334-8d01-47c5-ac15-3c1458455ee7" message="============Check Beneficiary==========="/>
+						<snowflake:select doc:name="retrive customer deatiles by accountNumber" doc:id="3001a840-a9b4-4af7-a940-e2d5f32b4140" config-ref="Snowflake_Config" >
+							<snowflake:sql ><![CDATA[SELECT ACCOUNTNUMBER
+FROM BANK_CUSTOMER_DATA
+WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
+							<snowflake:input-parameters ><![CDATA[#[{
+	ACCOUNTNUMBER: vars.beneficiaryAccount
+}]]]></snowflake:input-parameters>
+						</snowflake:select>
+						<choice doc:name="Choice" doc:id="2e75e7dd-29d4-44d9-84c0-9968a396a8c4" >
+							<when expression="#[isEmpty(payload)]">
+								<ee:transform doc:name="Benificiary account not found" doc:id="95ee7af1-0ac9-4d0e-8ee2-5c8767d0f43f" >
+									<ee:message >
+										<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	status:"FAILED",
+	message:"Beneficiary account not found."
+}]]></ee:set-payload>
+									</ee:message>
+								</ee:transform>
+							
+</when>
+							<otherwise >
+								<logger level="INFO" doc:name="Balance Validation" doc:id="d63ba794-c192-4ee8-b723-6fbe89c43b85" message="===========Balance Validation============="/>
+								<choice doc:name="Choice" doc:id="46761f86-1801-4573-b1dd-e7ecedcbac3a" >
+									<when expression="#[vars.sourceBalance &lt; vars.amount]">
+										<ee:transform doc:name="insufficient balance" doc:id="4f1d18b3-2465-44e6-b743-d5398b105a0b" >
+											<ee:message >
+												<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	status:"FAILED",
+	message:"Insufficient balance."
+}]]></ee:set-payload>
+											</ee:message>
+										</ee:transform>
+									</when>
+									<otherwise >
+										<logger level="INFO" doc:name=" Debit Source Account" doc:id="6108bbaa-1fee-422b-b46a-855e66038b34" message="========= Debit Source Account==========="/>
+										<snowflake:update doc:name="Update debit amount" doc:id="c92e7538-0e5e-4fb2-9817-087c925d3f38" config-ref="Snowflake_Config" >
+											<snowflake:sql ><![CDATA[UPDATE BANK_CUSTOMER_DATA
+SET BALANCE = BALANCE - :AMOUNT
+WHERE ACCOUNTNUMBER = :ACCOUNTNUMBER]]></snowflake:sql>
+											<snowflake:input-parameters ><![CDATA[#[{
+	AMOUNT: vars.amount,
+	ACCOUNTNUMBER: vars.fromAccount
+}]]]></snowflake:input-parameters>
+										</snowflake:update>
+										<logger level="INFO" doc:name="Credit Beneficiary" doc:id="abdfffbc-85fc-48f0-a0f2-a78a3994e536" message="===============Credit Beneficiary============="/>
+										<snowflake:update doc:name="Update credited amount" doc:id="8ed5f928-5db5-4782-b488-e984f813ef5b" config-ref="Snowflake_Config" >
+											<snowflake:sql ><![CDATA[UPDATE BANK_CUSTOMER_DATA
+SET BALANCE = BALANCE + :AMOUNT
+WHERE ACCOUNTNUMBER = :ACCOUNTNUMBER]]></snowflake:sql>
+											<snowflake:input-parameters ><![CDATA[#[{
+	AMOUNT: vars.amount,
+	ACCOUNTNUMBER: vars.beneficiaryAccount
+}]]]></snowflake:input-parameters>
+										</snowflake:update>
+										<logger level="INFO" doc:name="Insert Transaction" doc:id="9614bbee-9a84-444c-8bd7-d96957eab7db" message="=============Insert Transaction=============="/>
+										<snowflake:insert doc:name="Insert transactiond data into database" doc:id="db97e448-5818-46a8-92d9-bf0d907a83da" config-ref="Snowflake_Config" >
+											<snowflake:sql ><![CDATA[INSERT INTO MONEY_TRANSFER_DETAILS
+(
+TRANSACTIONID,
+FROMACCOUNT,
+BENEFICIARYACCOUNT,
+BENEFICIARYNAME,
+IFSCCODE,
+TRANSFERMODE,
+AMOUNT,
+REMARKS,
+STATUS,
+TRANSACTIONDATE
+)
+VALUES
+(
+:TRANSACTIONID,
+:FROMACCOUNT,
+:BENEFICIARYACCOUNT,
+:BENEFICIARYNAME,
+:IFSCCODE,
+'RTGS',
+:AMOUNT,
+:REMARKS,
+'SUCCESS',
+CURRENT_TIMESTAMP()
+)]]></snowflake:sql>
+											<snowflake:input-parameters ><![CDATA[#[{
+	TRANSACTIONID: vars.transactionId,
+	FROMACCOUNT: vars.fromAccount,
+	BENEFICIARYACCOUNT: vars.beneficiaryAccount,
+	BENEFICIARYNAME: vars.beneficiaryName,
+	IFSCCODE: vars.ifscCode,
+	AMOUNT: vars.amount,
+	REMARKS: vars.remarks
+}]]]></snowflake:input-parameters>
+										</snowflake:insert>
+										<logger level="INFO" doc:name="Success Response" doc:id="8077799f-8c45-46bc-9df1-69cdb0037d33" message="=========Success Response============"/>
+										<ee:transform doc:name="output" doc:id="3bcd0734-4913-4fee-b3d6-5f03929a484e" >
+											<ee:message >
+												<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	transactionId: vars.transactionId,
+	status: "SUCCESS",
+	amount: vars.amount,
+	timestamp: now(),
+	message: "RTGS transfer completed successfully."
+}]]></ee:set-payload>
+											</ee:message>
+										</ee:transform>
+										<logger level="INFO" doc:name="End RTGS money transfer" doc:id="c89f7109-11cd-46ea-ba2a-d29d727d49b9" message="===== End RTGS money transfer====="/>
+									
+</otherwise>
+								</choice>
+							</otherwise>
+						</choice>
+					</otherwise>
+				</choice>
+			
+</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="RTGS End flow" doc:id="8a1bf809-d652-47ca-94c4-7749221f7a35" message="#[payload]"/>
+    </flow>
+	
+	
+	
+	
+	
+	
+	
+	</mule>

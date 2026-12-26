@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:snowflake="http://www.mulesoft.org/schema/mule/snowflake"
+	xmlns:email="http://www.mulesoft.org/schema/mule/email"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd">
+	
+	<flow name="get:\accounts:universal-banking-all-services-sapi-config">
+		<logger level="INFO" doc:name="Start Flow" doc:id="aa50896f-0d1f-441c-beac-5542c23c83ac" message="-------------------------------Start Flow----------------------------------" />
+		<set-variable value="#[attributes.queryParams.status]" doc:name="status" doc:id="969fe0b7-fff2-4130-af02-5527edb1a9c8" variableName="status" />
+		<logger level="INFO" doc:name="Before DB" doc:id="1673e272-215c-45e9-a23a-27deb5a88cdd" message="-----------------Before DB--------------" />
+		<snowflake:select doc:name="verify account" doc:id="98aed089-700a-4bac-b9d9-cc12a04b6c2a" config-ref="Snowflake_Config">
+			<snowflake:sql ><![CDATA[SELECT * 
+FROM bank_customer_data 
+WHERE STATUS = :status]]></snowflake:sql>
+			<snowflake:input-parameters ><![CDATA[#[{ status: vars.status }]]]></snowflake:input-parameters>
+		</snowflake:select>
+		<logger level="INFO" doc:name="After DB" doc:id="bf8766a2-9de1-4279-a443-f26138acf8c0" message="--------------After DB--------------" />
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;var inp = []&#10;---&#10;inp&lt;&lt;payload reduce ((item, accumulator) -&gt; item)]" doc:name="inputpayload" doc:id="28c2a4c6-48c1-4215-99f4-bf898b3e2b7c" variableName="inputpayload" />
+		<choice doc:name="Choice" doc:id="3147426e-6ebf-413b-8652-1c8d9f91f0df" >
+			<when expression='#[vars.status == "INACTIVE"]' >
+				<set-variable value="#[payload.EMAIL[0]]" doc:name="email" doc:id="bbd256f4-f356-4708-b316-ba619948c928" variableName="email" />
+				<set-variable value="#[payload.BANKNAME[0]]" doc:name="bankname" doc:id="28efee4b-b94c-49d5-b0df-0ef467a64896" variableName="bankname" />
+				<choice doc:name="Choice" doc:id="c6a0a29f-622c-4c96-9e1a-193e65a62055" >
+					<when expression="#[vars.inputpayload.ACCOUNTNUMBER[0] == null]" >
+						<ee:transform doc:name="account does not exist in database" doc:id="f7f1ef51-5e09-42d1-86ce-fc297f0187fe" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"bank_account_detailes": {
+		"account_status": {
+			"status": "FAILED",
+			"statusCode": "404",
+			"account_status":vars.status,
+			"message": "An account does not exists with the provided customer details. Please try with new details. If you are a new customer, please validate your information."	
+		}
+	}
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+						<logger level="INFO" doc:name="The customer account deatils does not  existed in DB" doc:id="8da18ebc-3e81-4fad-af5a-3539adfdd11c" message="----------------------------The customer account deatils does not  existed in DB--------------------------" />
+					</when>
+					<otherwise >
+						<set-variable value="#[%dw 2.0&#10;output application/java&#10;&#10;---&#10;&quot;&lt;!DOCTYPE html&gt;&#10;&lt;html&gt;&#10;&lt;head&gt;&#10;&lt;meta charset='UTF-8'&gt;&#10;&#10;&lt;style&gt;&#10;body {&#10;    margin: 0;&#10;    padding: 0;&#10;    background: #edf2f7;&#10;    font-family: 'Segoe UI', Arial, sans-serif;&#10;}&#10;&#10;.wrapper {&#10;    width: 100%;&#10;    padding: 30px 0;&#10;}&#10;&#10;.container {&#10;    max-width: 760px;&#10;    margin: auto;&#10;    background: white;&#10;    border-radius: 18px;&#10;    overflow: hidden;&#10;    box-shadow: 0 10px 40px rgba(0, 0, 0, .12);&#10;}&#10;&#10;.header {&#10;    background: linear-gradient(135deg, #003366, #0056b3, #007bff);&#10;    padding: 35px;&#10;    color: white;&#10;}&#10;&#10;.bank {&#10;    font-size: 34px;&#10;    font-weight: bold;&#10;}&#10;&#10;.tag {&#10;    margin-top: 5px;&#10;    font-size: 15px;&#10;    opacity: .9;&#10;}&#10;&#10;.hero {&#10;    padding: 35px;&#10;    background: #f8fbff;&#10;}&#10;&#10;.hero h2 {&#10;    margin: 0;&#10;    color: #003366;&#10;}&#10;&#10;.hero p {&#10;    line-height: 28px;&#10;    color: #666;&#10;}&#10;&#10;.card {&#10;    margin: 30px;&#10;    border-radius: 15px;&#10;    overflow: hidden;&#10;    border: 1px solid #dde5ee;&#10;}&#10;&#10;.card-title {&#10;    background: #003366;&#10;    padding: 18px;&#10;    color: white;&#10;    font-size: 18px;&#10;    font-weight: bold;&#10;}&#10;&#10;table {&#10;    width: 100%;&#10;    border-collapse: collapse;&#10;}&#10;&#10;td {&#10;    padding: 16px;&#10;    border-bottom: 1px solid #ececec;&#10;    font-size: 15px;&#10;}&#10;&#10;td:first-child {&#10;    font-weight: bold;&#10;    background: #fafafa;&#10;    width: 40%;&#10;}&#10;&#10;.balance {&#10;    font-size: 28px;&#10;    font-weight: bold;&#10;    color: #009933;&#10;}&#10;&#10;.status {&#10;    background: #d9f7e8;&#10;    color: #0b8a3b;&#10;    padding: 6px 14px;&#10;    border-radius: 30px;&#10;    display: inline-block;&#10;    font-weight: bold;&#10;}&#10;&#10;.info {&#10;    display: flex;&#10;    gap: 18px;&#10;    padding: 0 25px 25px;&#10;}&#10;&#10;.box {&#10;    flex: 1;&#10;    background: #f7fbff;&#10;    padding: 22px;&#10;    border-radius: 15px;&#10;    text-align: center;&#10;    border: 1px solid #d7e8ff;&#10;}&#10;&#10;.box h3 {&#10;    margin: 10px 0;&#10;    color: #003366;&#10;}&#10;&#10;.box p {&#10;    font-size: 13px;&#10;    color: #666;&#10;    line-height: 22px;&#10;}&#10;&#10;.security {&#10;    margin: 25px;&#10;    padding: 20px;&#10;    background: #fff8ea;&#10;    border-left: 5px solid orange;&#10;    border-radius: 10px;&#10;}&#10;&#10;.security h3 {&#10;    margin-top: 0;&#10;    color: #c67d00;&#10;}&#10;&#10;.footer {&#10;    background: #003366;&#10;    color: white;&#10;    text-align: center;&#10;    padding: 35px;&#10;    font-size: 13px;&#10;    line-height: 24px;&#10;}&#10;&#10;.footer a {&#10;    color: #fff;&#10;    text-decoration: none;&#10;}&#10;&lt;/style&gt;&#10;&#10;&lt;/head&gt;&#10;&#10;&lt;body&gt;&#10;&#10;&lt;div class='wrapper'&gt;&#10;&#10;&lt;div class='container'&gt;&#10;&#10;&lt;div class='header'&gt;&#10;&#10;&lt;div class='bank'&gt;&#10;🏦 &quot; ++ (payload.BANKNAME[0] default &quot;N/A&quot;) ++ &quot;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='tag'&gt;&#10;Secure • Trusted • Digital Banking&#10;&lt;/div&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='hero'&gt;&#10;&#10;&lt;h2&gt;&#10;Welcome,&#10;&lt;b&gt;&quot; ++ (upper(vars.inputpayload.FULLNAME[0]) default &quot;N/A&quot;) ++ &quot;&lt;/b&gt; 👋&#10;&lt;/h2&gt;&#10;&#10;&lt;p&gt;&#10;Congratulations!&#10;Please find your account details below.&#10;Thank you for choosing &lt;b&gt;Real Bank&lt;/b&gt; as your trusted financial partner.&#10;&lt;/p&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='card'&gt;&#10;&#10;&lt;div class='card-title'&gt;&#10;💳 Account Details&#10;&lt;/div&gt;&#10;&#10;&lt;table&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;Account Holder&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (payload.FULLNAME[0] default &quot;N/A&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;Bank Name&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.bankname default &quot;N/A&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;Account Number&lt;/td&gt;&#10;&lt;td&gt;&lt;b&gt;&quot; ++ (vars.inputpayload.ACCOUNTNUMBER[0] default &quot;N/A&quot;) ++ &quot;&lt;/b&gt;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;Date of Birth&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.inputpayload.DATEOFBIRTH[0] default &quot;N/A&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;Mobile Number&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.inputpayload.MOBILENUMBER[0] default &quot;N/A&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;Email Address&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.email default &quot;customer@email.com&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;Aadhaar&lt;/td&gt;&#10;&lt;td&gt;XXXX XXXX &quot; ++ ((vars.inputpayload.ADHARNUMBER[0] as String default &quot;N/A&quot;)[-4 to -1]) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;Address&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.inputpayload.ADDRESS[0] default &quot;N/A&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;Status&lt;/td&gt;&#10;&lt;td&gt;&lt;span class='status'&gt;&quot; ++ (vars.status default &quot;N/A&quot;) ++ &quot;&lt;/span&gt;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;Available Balance&lt;/td&gt;&#10;&lt;td class='balance'&gt;₹ &quot; ++ (vars.inputpayload.BALANCE[0] default &quot;0.00&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;/table&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='security'&gt;&#10;&#10;&lt;h3&gt;&#10;🔒 Banking Security&#10;&lt;/h3&gt;&#10;&#10;&lt;ul&gt;&#10;&lt;li&gt;Never share your ATM PIN.&lt;/li&gt;&#10;&lt;li&gt;Never share OTP with anyone.&lt;/li&gt;&#10;&lt;li&gt;Real Bank never asks for passwords.&lt;/li&gt;&#10;&lt;li&gt;Enable SMS &amp; Email transaction alerts.&lt;/li&gt;&#10;&lt;li&gt;Report fraudulent transactions immediately.&lt;/li&gt;&#10;&lt;/ul&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='info'&gt;&#10;&#10;&lt;div class='box'&gt;&#10;📱&#10;&lt;h3&gt;Mobile Banking&lt;/h3&gt;&#10;&lt;p&gt;&#10;Transfer money instantly.&#10;Manage debit cards.&#10;Recharge &amp; bill payments.&#10;&lt;/p&gt;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='box'&gt;&#10;🌐&#10;&lt;h3&gt;Internet Banking&lt;/h3&gt;&#10;&lt;p&gt;&#10;View statements.&#10;Download reports.&#10;Manage beneficiaries.&#10;&lt;/p&gt;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='box'&gt;&#10;☎️&#10;&lt;h3&gt;24×7 Support&lt;/h3&gt;&#10;&lt;p&gt;&#10;Phone: +91 9494207062&#10;&lt;br&gt;&lt;br&gt;&#10;Email: narsingbeesetti22@gmail.com&#10;&lt;/p&gt;&#10;&lt;/div&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='footer'&gt;&#10;    &lt;b&gt;Real Bank&lt;/b&gt;&#10;    &lt;br/&gt;&lt;br/&gt;&#10;    📞 Customer Care: +91 9494207062&#10;    &lt;br/&gt;&#10;    ✉ support.realbank@gmail.com&#10;    &lt;br/&gt;&#10;    🌐 www.realbank.com&#10;    &lt;br/&gt;&lt;br/&gt;&#10;    © 2026 Real Bank. All Rights Reserved.&#10;    &lt;br/&gt;&lt;br/&gt;&#10;    This is an automated notification. Please do not reply to this email.&#10;&lt;/div&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/body&gt;&#10;&#10;&lt;/html&gt;&quot;]" doc:name="emailBody" doc:id="0e47b9ba-16a1-4725-a694-ed389f18c06c" variableName="emailBody" />
+						<email:send doc:name="email send to the respective users with the respective bank data" doc:id="5aaaa289-0f4d-424a-a6dd-ec21f56c8459" config-ref="Email_SMTP" fromAddress="narsingbeesetti06@gmail.com" subject='#["Your Account detailes - " ++ vars.bankname as String]' >
+							<email:to-addresses >
+								<email:to-address value="#[vars.email]" />
+								<email:to-address value="support.realbank@gmail.com" />
+								<email:to-address value="narsingbeesetti06@gmail.com" />
+							</email:to-addresses>
+							<email:body contentType="text/html" encoding="UTF-8" >
+								<email:content ><![CDATA[#[vars.emailBody]]]></email:content>
+							</email:body>
+						</email:send>
+						<ee:transform doc:name="response" doc:id="c8d57b54-8659-43a6-8b8b-1b60d98d735e" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+  bankDetails: {
+    account_data: {
+	  "status": "Success",
+	  "statusCode": 200,
+      "message": "The account details email has been sent successfully to the user.",
+      "data": vars.inputpayload map (item) -> item - "TRANSACTIONS"  }
+  }
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+					</otherwise>
+				</choice>
+				<logger level="INFO" doc:name="get inactive account data End Flow" doc:id="fc48d048-11e4-48b1-bc9e-0f532e9b8262" message="---------------------------get inactive account data End Flow------------------------#[payload]" />
+			</when>
+			<when expression='#[vars.status == "ACTIVE"]' >
+				<set-variable value="#[payload.EMAIL[0]]" doc:name="email" doc:id="3a6d66bb-6269-4e9c-a90e-61746c0d920b" variableName="email" />
+				<set-variable value="#[payload.BANKNAME[0]]" doc:name="bankname" doc:id="68eda150-7de4-4e76-a81a-7cce89719cd1" variableName="bankname" />
+				<choice doc:name="Choice" doc:id="e587357a-269f-449d-93dd-ff453676d8c4" >
+					<when expression="#[vars.inputpayload.ACCOUNTNUMBER[0] == null]" >
+						<ee:transform doc:name="account does not exist in database" doc:id="175cd39e-7a43-48a8-b5d8-718be520dde1" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"bank_account_detailes": {
+		"account_status": {
+			"status": "FAILED",
+			"statusCode": "409",
+			"account_status": vars.status,
+			"message": "An account does not exists with the provided customer details. Please try with new details. If you are a new customer, please validate your information."	
+		}
+	}
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+						<logger level="INFO" doc:name="The customer account deatils does not  existed in DB" doc:id="370ed8e0-7067-4556-9588-253b2ef72e0e" message="----------------------------The customer account deatils does not  existed in DB--------------------------" />
+					</when>
+					<otherwise >
+						<set-variable value="#[%dw 2.0&#10;output application/java&#10;&#10;---&#10;&quot;&lt;!DOCTYPE html&gt;&#10;&lt;html&gt;&#10;&lt;head&gt;&#10;&lt;meta charset='UTF-8'&gt;&#10;&#10;&lt;style&gt;&#10;body {&#10;    margin: 0;&#10;    padding: 0;&#10;    background: #edf2f7;&#10;    font-family: 'Segoe UI', Arial, sans-serif;&#10;}&#10;&#10;.wrapper {&#10;    width: 100%;&#10;    padding: 30px 0;&#10;}&#10;&#10;.container {&#10;    max-width: 760px;&#10;    margin: auto;&#10;    background: white;&#10;    border-radius: 18px;&#10;    overflow: hidden;&#10;    box-shadow: 0 10px 40px rgba(0, 0, 0, .12);&#10;}&#10;&#10;.header {&#10;    background: linear-gradient(135deg, #003366, #0056b3, #007bff);&#10;    padding: 35px;&#10;    color: white;&#10;}&#10;&#10;.bank {&#10;    font-size: 34px;&#10;    font-weight: bold;&#10;}&#10;&#10;.tag {&#10;    margin-top: 5px;&#10;    font-size: 15px;&#10;    opacity: .9;&#10;}&#10;&#10;.hero {&#10;    padding: 35px;&#10;    background: #f8fbff;&#10;}&#10;&#10;.hero h2 {&#10;    margin: 0;&#10;    color: #003366;&#10;}&#10;&#10;.hero p {&#10;    line-height: 28px;&#10;    color: #666;&#10;}&#10;&#10;.card {&#10;    margin: 30px;&#10;    border-radius: 15px;&#10;    overflow: hidden;&#10;    border: 1px solid #dde5ee;&#10;}&#10;&#10;.card-title {&#10;    background: #003366;&#10;    padding: 18px;&#10;    color: white;&#10;    font-size: 18px;&#10;    font-weight: bold;&#10;}&#10;&#10;table {&#10;    width: 100%;&#10;    border-collapse: collapse;&#10;}&#10;&#10;td {&#10;    padding: 16px;&#10;    border-bottom: 1px solid #ececec;&#10;    font-size: 15px;&#10;}&#10;&#10;td:first-child {&#10;    font-weight: bold;&#10;    background: #fafafa;&#10;    width: 40%;&#10;}&#10;&#10;.balance {&#10;    font-size: 28px;&#10;    font-weight: bold;&#10;    color: #009933;&#10;}&#10;&#10;.status {&#10;    background: #d9f7e8;&#10;    color: #0b8a3b;&#10;    padding: 6px 14px;&#10;    border-radius: 30px;&#10;    display: inline-block;&#10;    font-weight: bold;&#10;}&#10;&#10;.info {&#10;    display: flex;&#10;    gap: 18px;&#10;    padding: 0 25px 25px;&#10;}&#10;&#10;.box {&#10;    flex: 1;&#10;    background: #f7fbff;&#10;    padding: 22px;&#10;    border-radius: 15px;&#10;    text-align: center;&#10;    border: 1px solid #d7e8ff;&#10;}&#10;&#10;.box h3 {&#10;    margin: 10px 0;&#10;    color: #003366;&#10;}&#10;&#10;.box p {&#10;    font-size: 13px;&#10;    color: #666;&#10;    line-height: 22px;&#10;}&#10;&#10;.security {&#10;    margin: 25px;&#10;    padding: 20px;&#10;    background: #fff8ea;&#10;    border-left: 5px solid orange;&#10;    border-radius: 10px;&#10;}&#10;&#10;.security h3 {&#10;    margin-top: 0;&#10;    color: #c67d00;&#10;}&#10;&#10;.footer {&#10;    background: #003366;&#10;    color: white;&#10;    text-align: center;&#10;    padding: 35px;&#10;    font-size: 13px;&#10;    line-height: 24px;&#10;}&#10;&#10;.footer a {&#10;    color: #fff;&#10;    text-decoration: none;&#10;}&#10;&lt;/style&gt;&#10;&#10;&lt;/head&gt;&#10;&#10;&lt;body&gt;&#10;&#10;&lt;div class='wrapper'&gt;&#10;&#10;&lt;div class='container'&gt;&#10;&#10;&lt;div class='header'&gt;&#10;&#10;&lt;div class='bank'&gt;&#10;🏦 &quot; ++ (payload.BANKNAME[0] default &quot;N/A&quot;) ++ &quot;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='tag'&gt;&#10;Secure • Trusted • Digital Banking&#10;&lt;/div&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='hero'&gt;&#10;&#10;&lt;h2&gt;&#10;Welcome,&#10;&lt;b&gt;&quot; ++ (upper(vars.inputpayload.FULLNAME[0]) default &quot;N/A&quot;) ++ &quot;&lt;/b&gt; 👋&#10;&lt;/h2&gt;&#10;&#10;&lt;p&gt;&#10;Congratulations!&#10;Please find your account details below.&#10;Thank you for choosing &lt;b&gt;Real Bank&lt;/b&gt; as your trusted financial partner.&#10;&lt;/p&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='card'&gt;&#10;&#10;&lt;div class='card-title'&gt;&#10;💳 Account Details&#10;&lt;/div&gt;&#10;&#10;&lt;table&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;Account Holder&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (payload.FULLNAME[0] default &quot;N/A&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;Bank Name&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.bankname default &quot;N/A&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;Account Number&lt;/td&gt;&#10;&lt;td&gt;&lt;b&gt;&quot; ++ (vars.inputpayload.ACCOUNTNUMBER[0] default &quot;N/A&quot;) ++ &quot;&lt;/b&gt;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;Date of Birth&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.inputpayload.DATEOFBIRTH[0] default &quot;N/A&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;Mobile Number&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.inputpayload.MOBILENUMBER[0] default &quot;N/A&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;Email Address&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.email default &quot;customer@email.com&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;Aadhaar&lt;/td&gt;&#10;&lt;td&gt;XXXX XXXX &quot; ++ ((vars.inputpayload.ADHARNUMBER[0] as String default &quot;N/A&quot;)[-4 to -1]) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;Address&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.inputpayload.ADDRESS[0] default &quot;N/A&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;Status&lt;/td&gt;&#10;&lt;td&gt;&lt;span class='status'&gt;&quot; ++ (vars.status default &quot;N/A&quot;) ++ &quot;&lt;/span&gt;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;Available Balance&lt;/td&gt;&#10;&lt;td class='balance'&gt;₹ &quot; ++ (vars.inputpayload.BALANCE[0] default &quot;0.00&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;/table&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='security'&gt;&#10;&#10;&lt;h3&gt;&#10;🔒 Banking Security&#10;&lt;/h3&gt;&#10;&#10;&lt;ul&gt;&#10;&lt;li&gt;Never share your ATM PIN.&lt;/li&gt;&#10;&lt;li&gt;Never share OTP with anyone.&lt;/li&gt;&#10;&lt;li&gt;Real Bank never asks for passwords.&lt;/li&gt;&#10;&lt;li&gt;Enable SMS &amp; Email transaction alerts.&lt;/li&gt;&#10;&lt;li&gt;Report fraudulent transactions immediately.&lt;/li&gt;&#10;&lt;/ul&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='info'&gt;&#10;&#10;&lt;div class='box'&gt;&#10;📱&#10;&lt;h3&gt;Mobile Banking&lt;/h3&gt;&#10;&lt;p&gt;&#10;Transfer money instantly.&#10;Manage debit cards.&#10;Recharge &amp; bill payments.&#10;&lt;/p&gt;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='box'&gt;&#10;🌐&#10;&lt;h3&gt;Internet Banking&lt;/h3&gt;&#10;&lt;p&gt;&#10;View statements.&#10;Download reports.&#10;Manage beneficiaries.&#10;&lt;/p&gt;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='box'&gt;&#10;☎️&#10;&lt;h3&gt;24×7 Support&lt;/h3&gt;&#10;&lt;p&gt;&#10;Phone: +91 9494207062&#10;&lt;br&gt;&lt;br&gt;&#10;Email: narsingbeesetti22@gmail.com&#10;&lt;/p&gt;&#10;&lt;/div&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='footer'&gt;&#10;    &lt;b&gt;Real Bank&lt;/b&gt;&#10;    &lt;br/&gt;&lt;br/&gt;&#10;    📞 Customer Care: +91 9494207062&#10;    &lt;br/&gt;&#10;    ✉ support.realbank@gmail.com&#10;    &lt;br/&gt;&#10;    🌐 www.realbank.com&#10;    &lt;br/&gt;&lt;br/&gt;&#10;    © 2026 Real Bank. All Rights Reserved.&#10;    &lt;br/&gt;&lt;br/&gt;&#10;    This is an automated notification. Please do not reply to this email.&#10;&lt;/div&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/body&gt;&#10;&#10;&lt;/html&gt;&quot;]" doc:name="emailBody" doc:id="53aabfa0-5e38-4bb6-9c5b-f19d7e56f581" variableName="emailBody" />
+						<email:send doc:name="email send to the respective users with the respective bank data" doc:id="1c0ac47f-ba00-47ad-8ac7-57016e50f02a" config-ref="Email_SMTP" fromAddress="narsingbeesetti06@gmail.com" subject='#["Your Account detailes - " ++ vars.bankname as String]' >
+							<email:to-addresses >
+								<email:to-address value="#[vars.email]" />
+								<email:to-address value="support.realbank@gmail.com" />
+								<email:to-address value="narsingbeesetti06@gmail.com" />
+							</email:to-addresses>
+							<email:body contentType="text/html" encoding="UTF-8" >
+								<email:content ><![CDATA[#[vars.emailBody]]]></email:content>
+							</email:body>
+						</email:send>
+						<ee:transform doc:name="response" doc:id="2f5cf827-4da3-4d5c-879c-72deb58a0cac" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+  bankDetails: {
+    account_data: {
+       "status": "Success",
+       "statusCode": 200,
+       "message": "The account details email has been sent successfully to the user.",
+       "data": vars.inputpayload map (item) -> item - "TRANSACTIONS"  }
+  }
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+					</otherwise>
+				</choice>
+				<logger level="INFO" doc:name="get active account data End Flow" doc:id="710bcefd-7e1e-4a08-83f2-6ce8f07394d4" message="----------------------------get active account data End Flow------------------------#[payload]" />
+			</when>
+		</choice>
+    </flow>
+	
+	
+	
+	
+	
+	
+	
+	
+	</mule>

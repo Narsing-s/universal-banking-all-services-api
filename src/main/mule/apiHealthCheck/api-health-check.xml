@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+	
+	
+	<flow name="get:\health:universal-banking-all-services-sapi-config">
+		<logger level="INFO" doc:name="API health check flow started" doc:id="baa7eef2-1bbf-4316-8126-00991b284c3c" message="=======Start API health check flow============" />
+		<set-variable value="${api.name}" doc:name="apiName" doc:id="1ca0ef80-ee5f-4798-94fa-b67d7e883570" variableName="apiName" />
+		<set-variable value="${api.version}" doc:name="version" doc:id="fec88243-454d-4315-86d6-3f4d3317fab4" variableName="version" />
+		<set-variable value='#[{ status: "UP" }]' doc:name="status" doc:id="651a8f51-662e-4417-8e45-a11624ede39d" variableName="status" />
+		<set-variable value="200" doc:name="statuscode" doc:id="56d04740-6817-4086-a0d8-068cd036c6fb" variableName="statuscode" />
+		<choice doc:name="Choice" doc:id="71262702-1702-4c43-a5e5-172f1f52ab22" >
+			<when expression="#[vars.status == vars.statuscode]" >
+				<ee:transform doc:name="mapping" doc:id="39014fd1-248c-481c-acff-235f16b2949e" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "DOWN",
+    message: vars.apiName ++ " is Not running.",
+    service: vars.apiName,
+    version: vars.version,
+    timestamp: now()
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<ee:transform doc:name="mapping" doc:id="99c7927e-0d4e-42a2-9eee-1636ff519897" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "UP",
+    message: vars.apiName ++ " is running successfully.",
+    service: vars.apiName,
+    version: vars.version,
+    timestamp: now()
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="End API health check flow" doc:id="84676250-d69d-4dbf-8cd6-ca4ef898a0c6" message="==========End API health check flow ===========" />
+    </flow>
+	
+	
+	
+	
+	</mule>
