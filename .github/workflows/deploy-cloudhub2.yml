@@ -358,11 +358,11 @@ jobs:
           for raw_target in "${selected_targets[@]}"; do
             target="$(echo "$raw_target" | xargs)"
             if [[ "$target" == "Cloudhub-US-East-2" ]]; then
-              app_name="intrest-calculator-api"
+              app_name="universal-banking-all-services-sapi"
             else
               region_suffix="${target#Cloudhub-}"
               region_suffix="$(echo "$region_suffix" | tr '[:upper:]' '[:lower:]')"
-              app_name="intrest-calculator-api-$region_suffix"
+              app_name="universal-banking-all-services-sapi-$region_suffix"
             fi
             echo "Deploying $app_name to $target in $ANYPOINT_ENVIRONMENT_NAME with one replica..."
             mvn --batch-mode --no-transfer-progress mule:deploy -DmuleDeploy \
@@ -388,7 +388,7 @@ jobs:
           echo "Selected region count: ${{ inputs.region_count }}"
           echo "Selected targets: ${{ inputs.region_1 }}, ${{ inputs.region_2 }}, ${{ inputs.region_3 }}"
           echo "Each region has one replica; application names are suffixed by region."
-          echo "Interest Calculator API deployment completed for the selected CloudHub 2.0 targets."
+          echo "Universal Banking API deployment completed for the selected CloudHub 2.0 targets."
           echo "AWS and UltraMsg credentials are optional; missing values use NOT_CONFIGURED placeholders and do not block deployment."
           echo "Before enabling scheduler.enabled, configure all required Snowflake fields (including SNOWFLAKE_USERNAME), SMTP_PASSWORD, and credentials for every notification channel that will be used."
           echo "Verify application state and logs in Anypoint Runtime Manager."
