@@ -6,7 +6,7 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ error: "Method not allowed" });
   }
 
-  const configuredOrigin = process.env.MULESOFT_API_URL;
+  const configuredOrigin = process.env.MULESOFT_API_URL || "https://universal-banking-all-services-sapi-ltsmo3.5sc6y6-2.usa-e2.cloudhub.io";
   if (!configuredOrigin) {
     return res.status(503).json({
       error: "MuleSoft backend is not configured",
