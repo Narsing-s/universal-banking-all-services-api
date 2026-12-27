@@ -57,89 +57,15 @@ function op(title,method,path,description,fields=[],extra={}){return {title,meth
 const $ = s => document.querySelector(s);
 function apiHeaders(extra={}){return {...extra};}
 let active="dashboard";
-const navIcons={dashboard:"⌂",accounts:"▤",otp:"◈",payments:"↗",cards:"▭",loans:"⌂",deposits:"▥",beneficiaries:"♧",transfers:"⇄",salary:"▣",whatsapp:"◌"};
-function renderTabs(){
-  $("#tabs").innerHTML=modules.map(m=>'<button class="tab '+(m.id===active?'active':'')+'" data-tab="'+m.id+'"><span class="nav-icon">'+(navIcons[m.id]||"•")+'</span><span>'+esc(m.name)+'</span>'+(m.id==="dashboard"?'<span class="nav-chevron">›</span>':'')+'</button>').join("");
-  $("#tabs").querySelectorAll("button").forEach(b=>b.addEventListener("click",()=>{active=b.dataset.tab;render();}));
-}
-function render(){
-  renderTabs();
-  const m=modules.find(x=>x.id===active);
-  $("#section-eyebrow").textContent=active==="dashboard"?"YOUR FINANCIAL HOME":m.name.toUpperCase();
-  $("#section-title").textContent=active==="dashboard"?"Banking, made personal.":m.title;
-  $("#section-description").textContent=active==="dashboard"?"A clearer view of your banking services, all in one place.":m.desc;
-  $("#crumb-current").textContent=m.name.toUpperCase();
-  $("#workspace-title").textContent=active==="dashboard"?"Explore your banking":"Available "+m.name.toLowerCase()+" services";
-  $("#health-check").style.display=active==="dashboard"?"inline-flex":"none";
-  const grid=$("#operation-grid");
-  if(active==="dashboard"){
-    const tiles=modules.filter(x=>x.id!=="dashboard").map(m=>'<button class="service-tile" data-service="'+m.id+'"><span class="tile-icon">'+(navIcons[m.id]||"•")+'</span><span class="tile-copy"><strong>'+esc(m.name)+'</strong><small>'+esc(m.desc.split(".")[0])+'</small></span><span class="tile-arrow">↗</span></button>').join("");
-    grid.innerHTML='<section class="dashboard-intro"><div class="intro-copy"><span class="intro-kicker">WELCOME TO UNIVERSAL</span><h3>Your money.<br><em>Your way.</em></h3><p>Manage everyday banking with a set of connected services designed around you.</p><button class="intro-action" id="explore-accounts">Explore accounts <span>→</span></button></div><div class="intro-art" aria-hidden="true"><div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div><div class="art-card"><div class="art-card-top"><span>UNIVERSAL</span><span>◈</span></div><div class="art-chip"></div><div class="art-card-bottom"><span>YOUR BANKING, SIMPLIFIED</span><b>••••  ••••  ••••  ••••</b></div></div><div class="art-glow"></div></div></section><div class="service-section-head"><div><p class="eyebrow">ALL IN ONE PLACE</p><h3>Explore services</h3></div><span>'+modules.length+' service areas</span></div><div class="service-grid">'+tiles+'</div><article class="op-card health-card"><div class="op-head"><div><h3>Banking service connection</h3><p>Check the availability of the connected banking API.</p></div><span class="method">GET · /health</span></div><p class="hint">Your requests are securely routed through the application server-side gateway. Backend configuration is managed by the application owner.</p><div class="op-actions"><button class="primary" id="dash-health">Check connection</button></div><div class="result" id="dash-result"></div></article>';
-    $("#dash-health").addEventListener("click",()=>health($("#dash-result")));
-    $("#explore-accounts").addEventListener("click",()=>{active="accounts";render();});
-    grid.querySelectorAll("[data-service]").forEach(b=>b.addEventListener("click",()=>{active=b.dataset.service;render();}));
-    return;
-  }
-  grid.innerHTML=m.ops.map((o,i)=>cardMarkup(o,active+"-"+i)).join("");
-  m.ops.forEach((o,i)=>bindCard(o,active+"-"+i));
-}
-function cardMarkup(o,id){
-  const fields=o.fields.map(x=>fieldMarkup(x,id)).join("");
-  return '<article class="op-card" id="card-'+id+'"><div class="op-head"><div><span class="op-kicker">BANKING SERVICE</span><h3>'+esc(o.title)+'</h3><p>'+esc(o.description)+'</p></div><span class="method '+o.method.toLowerCase()+'">'+o.method+'</span></div><form class="op-form" data-id="'+id+'"><div class="fields">'+fields+'</div><div class="op-actions"><button class="primary" type="submit">Continue <span>→</span></button><span class="hint">'+esc(o.method+" "+o.path)+'</span></div></form><div class="result" id="result-'+id+'"></div></article>';
-}
-function fieldMarkup(x,id){
-  const req=x.required?'required':'';
-  const reqText=x.required?'':' <span class="optional">(optional)</span>';
-  let control='';
-  const attrs=(x.min!==undefined?' minlength="'+x.min+'"':'')+(x.max!==undefined?' maxlength="'+x.max+'"':'')+(x.pattern?' pattern="'+esc(x.pattern)+'"':'')+(x.min!==undefined&&x.type==="number"?' min="'+x.min+'"':'')+(x.max!==undefined&&x.type==="number"?' max="'+x.max+'"':'');
-  if(x.type==="select")control='<select name="'+x.name+'" '+req+'><option value="">Choose…</option>'+x.options.map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join("")+'</select>';
-  else if(x.type==="textarea")control='<textarea name="'+x.name+'" rows="3" '+req+attrs+' placeholder="Enter '+esc(x.label.toLowerCase())+'"></textarea>';
-  else control='<input name="'+x.name+'" type="'+x.type+'" '+req+attrs+' '+(x.type==="number"?'step="any"':'')+' autocomplete="off" placeholder="Enter '+esc(x.label.toLowerCase())+'">';
-  return '<div class="field '+(x.full?'full':'')+'"><label>'+esc(x.label)+reqText+'</label>'+control+'</div>';
-}
-function bindCard(o,id){
-  const form=document.querySelector('form[data-id="'+id+'"]');
-  form.addEventListener("submit",async e=>{
-    e.preventDefault();
-    if(o.confirm&&!confirm(o.confirm))return;
-    const btn=form.querySelector("button");btn.disabled=true;btn.textContent="Processing…";
-    const data=new FormData(form);let path=o.path,body={},query={};
-    for(const field of o.fields){
-      const raw=data.get(field.name);if(raw===null||raw==="")continue;
-      const value=field.type==="number"?Number(raw):raw;
-      if(field.path)path=path.replace("{"+field.name+"}",encodeURIComponent(raw));
-      else if(field.query)query[field.name]=raw;
-      else body[field.name]=value;
-    }
-    const qs=new URLSearchParams(query).toString();const url=base()+path+(qs?"?"+qs:"");
-    try{
-      const response=await fetch(url,{method:o.method,headers:apiHeaders(o.method==="GET"||o.method==="DELETE"?{"Accept":"application/json"}:{"Content-Type":"application/json","Accept":"application/json"}),...(o.method==="GET"||o.method==="DELETE"?{}:{body:JSON.stringify(body)})});
-      const raw=await response.text();let payload;try{payload=raw?JSON.parse(raw):"(empty response)"}catch{payload=raw}
-      showResult($("#result-"+id),response.status,response.statusText,payload);
-      if(response.ok)$("#connection-label").textContent="Services available";
-    }catch(err){showResult($("#result-"+id),"NETWORK","Request failed",{error:err.message,help:"Please try again. If the issue continues, contact your banking service administrator."});}
-    finally{btn.disabled=false;btn.textContent="Continue →";}
-  });
-}
-function base(){return "/api";}
-function showResult(el,status,label,payload){
-  el.className="result "+(typeof status==="number"&&status>=200&&status<300?"ok":"bad");
-  el.innerHTML='<div class="result-bar"><strong>'+esc(String(status)+" "+label)+'</strong><span>Service response</span></div><pre></pre>';
-  el.querySelector("pre").textContent=typeof payload==="string"?payload:JSON.stringify(payload,null,2);
-  if(typeof status==="number"&&status>=200&&status<300){
-    $("#metric-status").textContent="Available";$("#connection-label").textContent="Services available";
-    $("#connection-label").previousElementSibling.style.background="#69d6b6";
-  }else $("#metric-status").textContent="Unavailable";
-}
-async function health(target){
-  const btn=$("#health-check");if(btn){btn.disabled=true;btn.textContent="Checking…";}
-  try{
-    const r=await fetch(base()+"/health",{headers:apiHeaders({Accept:"application/json"})});
-    const t=await r.text();let p;try{p=t?JSON.parse(t):"(empty response)"}catch{p=t}
-    showResult(target,r.status,r.statusText,p);
-  }catch(e){showResult(target,"NETWORK","Request failed",{error:e.message,help:"Please try again or contact your banking service administrator."});}
-  finally{if(btn){btn.disabled=false;btn.innerHTML="<span>↻</span> Check service";}}
-}
+function renderTabs(){$("#tabs").innerHTML=modules.map(m=>'<button class="tab '+(m.id===active?'active':'')+'" data-tab="'+m.id+'">'+m.name+'</button>').join("");$("#tabs").querySelectorAll("button").forEach(b=>b.addEventListener("click",()=>{active=b.dataset.tab;render()}));}
+function render(){renderTabs();const m=modules.find(x=>x.id===active);$("#section-eyebrow").textContent=m.name.toUpperCase();$("#section-title").textContent=m.title;$("#section-description").textContent=m.desc;$("#health-check").style.display=active==="dashboard"?"inline-block":"none";const grid=$("#operation-grid");if(active==="dashboard"){grid.innerHTML='<article class="op-card"><div class="op-head"><div><h3>API connectivity</h3><p>Test the MuleSoft health endpoint before using the operations.</p></div><span class="method">GET</span></div><p class="hint">The console sends GET /health through the same-origin /api proxy. The browser does not call the MuleSoft host directly.</p><div class="op-actions"><button class="primary" id="dash-health">Run health check</button></div><div class="result" id="dash-result"></div></article><article class="op-card"><div class="op-head"><div><h3>How to use this console</h3><p>Choose a module tab and submit the operation form.</p></div><span class="method">GUIDE</span></div><p class="hint">All request paths, methods, query parameters and JSON body fields are aligned to the repository RAML contract. Results show the HTTP status and raw JSON response from your MuleSoft API.</p><p class="hint">For local use, start the Mule application on port 8081. For Vercel, configure MULESOFT_API_URL in Project Environment Variables. No mock banking transactions are generated by this frontend.</p></article>';$("#dash-health").addEventListener("click",()=>health($("#dash-result")));return}
+grid.innerHTML=m.ops.map((o,i)=>cardMarkup(o,active+"-"+i)).join("");m.ops.forEach((o,i)=>bindCard(o,active+"-"+i));}
+function cardMarkup(o,id){const fields=o.fields.map(x=>fieldMarkup(x,id)).join("");return '<article class="op-card" id="card-'+id+'"><div class="op-head"><div><h3>'+esc(o.title)+'</h3><p>'+esc(o.description)+'</p></div><span class="method '+o.method.toLowerCase()+'">'+o.method+'</span></div><form class="op-form" data-id="'+id+'"><div class="fields">'+fields+'</div><div class="op-actions"><button class="primary" type="submit">Run operation</button><span class="hint">'+esc(o.method+" "+o.path)+'</span></div></form><div class="result" id="result-'+id+'"></div></article>'}
+function fieldMarkup(x,id){const req=x.required?'required':'';const reqText=x.required?'':' <span class="optional">(optional)</span>';let control='';const attrs=(x.min!==undefined?' minlength="'+x.min+'"':'')+(x.max!==undefined?' maxlength="'+x.max+'"':'')+(x.pattern?' pattern="'+esc(x.pattern)+'"':'')+(x.min!==undefined&&x.type==="number"?' min="'+x.min+'"':'')+(x.max!==undefined&&x.type==="number"?' max="'+x.max+'"':'');if(x.type==="select"){control='<select name="'+x.name+'" '+req+'><option value="">Choose…</option>'+x.options.map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join("")+'</select>'}else if(x.type==="textarea"){control='<textarea name="'+x.name+'" rows="3" '+req+attrs+' placeholder="Enter '+esc(x.label.toLowerCase())+'"></textarea>'}else{control='<input name="'+x.name+'" type="'+x.type+'" '+req+attrs+' '+(x.type==="number"?'step="any"':'')+' autocomplete="off" placeholder="Enter '+esc(x.label.toLowerCase())+'">'}return '<div class="field '+(x.full?'full':'')+'"><label>'+esc(x.label)+reqText+'</label>'+control+'</div>'}
+function bindCard(o,id){const form=document.querySelector('form[data-id="'+id+'"]');form.addEventListener("submit",async e=>{e.preventDefault();if(o.confirm&&!confirm(o.confirm))return;const btn=form.querySelector("button");btn.disabled=true;btn.textContent="Processing…";const data=new FormData(form);let path=o.path,body={},query={};for(const field of o.fields){const raw=data.get(field.name);if(raw===null||raw==="")continue;const value=field.type==="number"?Number(raw):raw;if(field.path)path=path.replace("{"+field.name+"}",encodeURIComponent(raw));else if(field.query)query[field.name]=raw;else body[field.name]=value;}const qs=new URLSearchParams(query).toString();const url=base()+path+(qs?"?"+qs:"");try{const response=await fetch(url,{method:o.method,headers:apiHeaders(o.method==="GET"||o.method==="DELETE"?{"Accept":"application/json"}:{"Content-Type":"application/json","Accept":"application/json"}),...(o.method==="GET"||o.method==="DELETE"?{}:{body:JSON.stringify(body)})});const raw=await response.text();let payload;try{payload=raw?JSON.parse(raw):"(empty response)"}catch{payload=raw}showResult($("#result-"+id),response.status,response.statusText,payload);if(response.ok)$("#connection-label").textContent="API reachable";}catch(err){showResult($("#result-"+id),"NETWORK","Request failed",{error:err.message,help:"Check the API base URL, that MuleSoft is running, and CORS configuration for this frontend origin."});}finally{btn.disabled=false;btn.textContent="Run operation";}})}
+function base(){return "/api"}
+function showResult(el,status,label,payload){el.className="result "+(typeof status==="number"&&status>=200&&status<300?"ok":"bad");el.innerHTML='<div class="result-bar"><strong>'+esc(String(status)+" "+label)+'</strong><span>API response</span></div><pre></pre>';el.querySelector("pre").textContent=typeof payload==="string"?payload:JSON.stringify(payload,null,2);if(typeof status==="number"&&status>=200&&status<300){$("#metric-status").textContent="Reachable";$("#connection-label").textContent="API reachable";$("#connection-label").previousElementSibling.style.background="#66d9d0"}else{$("#metric-status").textContent="Check required"}}
+async function health(target){const btn=$("#health-check");if(btn){btn.disabled=true;btn.textContent="Checking…"}try{const r=await fetch(base()+"/health",{headers:apiHeaders({Accept:"application/json"})});const t=await r.text();let p;try{p=t?JSON.parse(t):"(empty response)"}catch{p=t}showResult(target,r.status,r.statusText,p)}catch(e){showResult(target,"NETWORK","Request failed",{error:e.message,help:"Confirm MuleSoft is running on the configured URL and that CORS allows this frontend origin."})}finally{if(btn){btn.disabled=false;btn.textContent="Check API health"}}}
 $("#health-check").addEventListener("click",()=>health($("#dash-result")));
-function esc(v){return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function esc(v){return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 render();
