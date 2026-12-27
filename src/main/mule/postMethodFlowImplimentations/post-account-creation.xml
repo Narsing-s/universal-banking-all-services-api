@@ -16,7 +16,7 @@ http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mul
 		<logger level="INFO" doc:name="Before Choice" doc:id="6ea55689-e864-4ee1-bb8c-45668688b42c" message="------------------Before Choice---------------" />
 		<choice doc:name="Choice" doc:id="97f2d16c-da1a-403e-be31-44b99b529878" >
 			<when expression="#[vars.inputPayload.address == null or vars.inputPayload.mobileNumber == null or vars.inputPayload.FullName == null or vars.inputPayload.dateOfBirth == null or vars.inputPayload.email == null]" >
-				<raise-error doc:name="Raise error" doc:id="5e4fdc6d-476f-40ed-8715-457d216e49ba" type='"HTTP:INVALID_REQUEST" ' description='"REQUIRED_KEY_FIELDS_MISSING" ' />
+				<raise-error doc:name="Raise error" doc:id="5e4fdc6d-476f-40ed-8715-457d216e49ba" type="ACCOUNT:REQUIRED_FIELDS_MISSING" description="Required customer fields are missing" />
 			</when>
 			<otherwise >
 				<logger level="INFO" doc:name="Valid Data" doc:id="77fced7e-33c6-4d56-a6c8-bfb70ea63bad" message="'Valid Data'" />
@@ -74,7 +74,7 @@ output application/json
 		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;payload[0].BRANCH_NAME default null]" doc:name="branchName" doc:id="066dcaf7-f20f-4c8f-a8ea-7fe13d29be1c" variableName="branchName" />
 		<choice doc:name="Validate selected bank reference" >
 			<when expression="#[vars.ifsc == null]">
-				<raise-error type="HTTP:BAD_REQUEST" description="BANK_NOT_FOUND_IN_IFSC_MASTER" />
+				<raise-error type="ACCOUNT:BANK_NOT_FOUND" description="Bank not found in IFSC master" />
 			</when>
 		</choice>
 		<set-variable value="#[vars.inputPayload.email as String]" doc:name="email" doc:id="f1ced1f5-c87c-4f79-b502-ee1ea34956be" variableName="email" />
