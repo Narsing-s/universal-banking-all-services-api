@@ -320,7 +320,7 @@ jobs:
           if not re.fullmatch(r"[0-9a-fA-F-]{36}", org_id):
               raise SystemExit("ANYPOINT_ORG_ID is not a valid UUID; check the GitHub secret.")
           content, replacements = re.subn(
-              r"(<groupId>)com\\.mycompany(</groupId>)",
+              r"(<groupId>)com\.mycompany(</groupId>)",
               lambda m: m.group(1) + org_id + m.group(2),
               content,
               count=1,
