@@ -16,9 +16,9 @@
     <section class="welcome">
       <div><p class="eyebrow">BANKING OPERATIONS PLATFORM</p><h1>One console. Every banking journey.</h1><p class="sub">A live operations interface for your existing MuleSoft API.</p></div>
       <div class="api-config">
-        <label for="base-url">MuleSoft API base URL</label>
-        <div class="url-row"><input id="base-url" type="url" spellcheck="false" placeholder="/api (local proxy)"><button id="save-url" class="secondary">Save URL</button></div>
-        <small>Default: /api via the included local proxy · Use your deployed API URL when CORS is enabled.</small>
+        <label for="base-url">API connection</label>
+        <div class="url-row"><input id="base-url" type="text" value="/api" readonly aria-readonly="true"></div>
+        <small>Same-origin proxy · Configure MULESOFT_API_URL in Vercel to connect your deployed MuleSoft API.</small>
       </div>
     </section>
     <section class="metrics" id="metrics">
