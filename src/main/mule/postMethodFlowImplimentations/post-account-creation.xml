@@ -26,26 +26,14 @@ http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mul
 		<logger level="INFO" doc:name="Before Db" doc:id="8029d2c6-2d65-4267-abf3-27097bc8c864" message="-------------------before DB--------------------------" />
 		<snowflake:select doc:name="verify account" doc:id="39a2beeb-52bf-4436-a1d5-2ebfd6df8d40" config-ref="Snowflake_Config" >
 			<snowflake:sql ><![CDATA[SELECT
-    c.ACCOUNTNUMBER,
-    c.MONTHLYSALARY,
-    c.BALANCE,
     i.IFSC_CODE,
     i.BRANCH_NAME
 FROM BANK_IFSC_MASTER i
-LEFT JOIN BANK_CUSTOMER_DATA c
-ON (
-       c.EMAIL = :email
-    OR c.DATEOFBIRTH = :dateOfBirth
-    OR c.AADHAARNUMBER = :aadhaarNumber
-)
 WHERE UPPER(i.BANK_NAME) = UPPER(:bankName);]]></snowflake:sql>
 			<snowflake:input-parameters ><![CDATA[#[%dw 2.0
 output application/json
 ---
 {
-	"email": vars.inputPayload.email,
-	"dateOfBirth": vars.inputPayload.dateOfBirth,
-	"aadhaarNumber": vars.inputAttributes.aadhaarNumber,
 	"bankName": vars.inputAttributes.bankName
 }]]]></snowflake:input-parameters>
 		</snowflake:select>
