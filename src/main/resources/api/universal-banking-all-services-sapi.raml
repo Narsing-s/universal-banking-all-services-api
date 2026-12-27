@@ -489,10 +489,10 @@ types:
     headers:
       Idempotency-Key:
         type: string
-        required: true
+        required: false
         minLength: 8
         maxLength: 128
-        description: Unique key for this account creation request.
+        description: Optional for legacy/API-console clients. Send the same key when retrying an unchanged request; send a new key for a new application.
     queryParameters:
       aadhaarNumber:
         type: string

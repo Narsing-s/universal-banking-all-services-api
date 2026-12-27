@@ -13,7 +13,7 @@ http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mul
 		<logger level="INFO" doc:name="Start Flow" doc:id="130ba171-4ed5-4474-9de5-16199b8e5ec1" message="----------------------------Start Flow--------------------" />
 		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	aadhaarNumber: attributes.queryParams.aadhaarNumber,&#10;	bankName: attributes.queryParams.bankName&#10;}]" doc:name="inputAttributes" doc:id="2edf4fd7-738c-442a-a479-535ef1abd4b9" variableName="inputAttributes" />
 		<set-variable value="#[%dw 2.0&#10;output application/json&#10;var inp = []&#10;---&#10;inp&lt;&lt;payload reduce ((item, accumulator) -&gt; item)]" doc:name="inputPayload" doc:id="e8415363-51d4-4a2e-86ee-b45f999b42cf" variableName="inputPayload" />
-		<set-variable value="#[attributes.headers.'Idempotency-Key' default attributes.headers.'idempotency-key' default null]" doc:name="Idempotency key" variableName="idempotencyKey" />
+		<set-variable value="#[attributes.headers.'Idempotency-Key' default attributes.headers.'idempotency-key' default uuid()]" doc:name="Idempotency key" variableName="idempotencyKey" />
 		<logger level="INFO" doc:name="Before Choice" doc:id="6ea55689-e864-4ee1-bb8c-45668688b42c" message="------------------Before Choice---------------" />
 		<choice doc:name="Choice" doc:id="97f2d16c-da1a-403e-be31-44b99b529878" >
 			<when expression="#[vars.inputPayload.address == null or vars.inputPayload.mobileNumber == null or vars.inputPayload.FullName == null or vars.inputPayload.dateOfBirth == null or vars.inputPayload.email == null]" >
