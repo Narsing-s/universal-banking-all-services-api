@@ -25,15 +25,25 @@ http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mul
 		<logger level="INFO" doc:name="Inputpayload Validation" doc:id="61166cfd-328f-4935-b496-799c299a0b04" message="============Inputpayload Validation============" />
 		<logger level="INFO" doc:name="Before Db" doc:id="8029d2c6-2d65-4267-abf3-27097bc8c864" message="-------------------before DB--------------------------" />
 		<snowflake:select doc:name="verify account" doc:id="39a2beeb-52bf-4436-a1d5-2ebfd6df8d40" config-ref="Snowflake_Config" >
-			<snowflake:sql ><![CDATA[SELECT
+			<snowflake:sql ><![CDATA[WITH selected_bank AS (
+    SELECT IFSC_CODE, BRANCH_NAME
+    FROM BANK_IFSC_MASTER
+    WHERE UPPER(TRIM(BANK_NAME)) = UPPER(TRIM(:bankName))
+    QUALIFY ROW_NUMBER() OVER (ORDER BY IFSC_CODE) = 1
+)
+SELECT
     c.ACCOUNTNUMBER,
     c.MONTHLYSALARY,
     c.BALANCE,
-    i.IFSC_CODE,
-    i.BRANCH_NAME
-FROM BANK_IFSC_MASTER i
+    b.IFSC_CODE,
+    b.BRANCH_NAME
+FROM selected_bank b
 LEFT JOIN BANK_CUSTOMER_DATA c
+fix/prevent-duplicate-bank-accounts
+    ON UPPER(TRIM(c.BANKNAME)) = UPPER(TRIM(:bankName))
+=======
     ON UPPER(TRIM(c.BANKNAME)) = UPPER(TRIM(i.BANK_NAME))
+ main
     AND (
         (
             NULLIF(REGEXP_REPLACE(COALESCE(c.AADHAARNUMBER, ''), '[^0-9]', ''), '') IS NOT NULL
@@ -50,8 +60,12 @@ LEFT JOIN BANK_CUSTOMER_DATA c
                 RIGHT(REGEXP_REPLACE(COALESCE(:mobileNumber, ''), '[^0-9]', ''), 10)
         )
     )
+ fix/prevent-duplicate-bank-accounts
+QUALIFY ROW_NUMBER() OVER (ORDER BY c.CREATEDDATE, c.ACCOUNTNUMBER) = 1;]]></snowflake:sql>
+=======
 WHERE UPPER(TRIM(i.BANK_NAME)) = UPPER(TRIM(:bankName))
 QUALIFY ROW_NUMBER() OVER (ORDER BY i.IFSC_CODE, c.ACCOUNTNUMBER) = 1;]]></snowflake:sql>
+ main
 			<snowflake:input-parameters ><![CDATA[#[%dw 2.0
 output application/json
 ---
@@ -65,11 +79,19 @@ output application/json
 		<logger level="INFO" doc:name="After Database" doc:id="e9700f60-d68e-4f05-9740-eac9d4711026" message="==========After Database===========" />
 		<set-variable value="#[%dw 2.0&#10;output application/java&#10;&#10;var salary = vars.monthlySalary default 0&#10;var balance = vars.accountBalance default 0&#10;&#10;---&#10;if (salary &gt; 0)&#10;    salary * 12&#10;else if (balance &gt;= 5000000)&#10;    balance * 0.60&#10;else if (balance &gt;= 1000000)&#10;    balance * 0.40&#10;else&#10;    balance * 0.25]" doc:name="annualIncome" doc:id="2ac5df3a-4de0-4f41-bf3c-3c0744f74844" variableName="annualIncome"/>
 		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;payload[0].ACCOUNTNUMBER default null]" doc:name="accountNumber" doc:id="38f874c1-e67f-4a7c-8423-14f63b2216a6" variableName="accountNumber" />
+ fix/prevent-duplicate-bank-accounts
+		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;payload[0].IFSC_CODE]" doc:name="ifsc" doc:id="3201a079-a906-4ff1-9aa6-8636881bf60b" variableName="ifsc" />
+		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;payload[0].BRANCH_NAME default null]" doc:name="branchName" doc:id="066dcaf7-f20f-4c8f-a8ea-7fe13d29be1c" variableName="branchName" />
+		<choice doc:name="Validate selected bank reference" >
+			<when expression="#[vars.ifsc == null]">
+				<raise-error type="APIKIT:BAD_REQUEST" description="BANK_NOT_FOUND_IN_IFSC_MASTER" />
+=======
 		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;payload[0].IFSC_CODE default null]" doc:name="ifsc" doc:id="3201a079-a906-4ff1-9aa6-8636881bf60b" variableName="ifsc" />
 		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;payload[0].BRANCH_NAME default null]" doc:name="branchName" doc:id="066dcaf7-f20f-4c8f-a8ea-7fe13d29be1c" variableName="branchName" />
 		<choice doc:name="Validate selected bank reference" >
 			<when expression="#[vars.ifsc == null]">
 				<raise-error type="ACCOUNT:BANK_NOT_FOUND" description="Bank not found in IFSC master" />
+ main
 			</when>
 		</choice>
 		<set-variable value="#[vars.inputPayload.email as String]" doc:name="email" doc:id="f1ced1f5-c87c-4f79-b502-ee1ea34956be" variableName="email" />
