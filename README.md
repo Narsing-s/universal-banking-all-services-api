@@ -965,72 +965,129 @@ The actual handler also contains mappings for the APIkit error types declared in
 
 ## 🧭 Architecture at a glance
 
-The project follows an API-led integration pattern: the API contract defines the resources, MuleSoft orchestrates request processing and integrations, and Snowflake stores the banking records.
+The solution uses a MuleSoft-led integration architecture. The RAML contract defines the public API, APIkit routes requests to resource flows, DataWeave and Choice processors implement transformations and business decisions, and Snowflake persists the banking records. Notification providers are optional side integrations.
 
 ```mermaid
-flowchart TD
-    A["Client Applications / Postman"] --> B["HTTP Listener<br/>port 8081"]
-    B --> C["RAML 1.0 API contract"]
-    C --> D["APIkit Router<br/>resource + method dispatch"]
-
-    D --> E1["Account & Customer flows<br/>create / get / update / delete"]
-    D --> E2["Payments & Transfers<br/>deposit / withdraw / UPI / IMPS / NEFT / RTGS"]
-    D --> E3["Cards & Beneficiaries<br/>issue / retrieve / manage"]
-    D --> E4["Loans, Deposits & Salary<br/>loan / FD / RD / salary"]
-    D --> E5["OTP & WhatsApp Assistance"]
-
-    subgraph MULE["MuleSoft resource-flow processing"]
-      direction TB
-      P1["Capture request payload + path/query attributes"]
-      P2["DataWeave 2.0<br/>normalize data, derive values, build payloads"]
-      P3{"Choice processors<br/>validations + business rules"}
-      P4["Snowflake SELECT<br/>load account / customer / beneficiary state"]
-      P5{"Business decision<br/>duplicate? active? balance? limit? expiry?"}
-      P6["Snowflake INSERT / UPDATE / DELETE<br/>persist banking changes"]
-      P7["Snowflake SELECT<br/>read back current result where implemented"]
-      P8["DataWeave response mapping<br/>success / rejected / not found"]
-      P1 --> P2 --> P3 --> P4 --> P5
-      P5 -->|"Allowed"| P6 --> P7 --> P8
-      P5 -->|"Rejected / not found"| P8
-      P3 -->|"Invalid request"| P8
+flowchart TB
+    subgraph CHANNELS["API consumers"]
+        CLIENT["Web / Mobile clients"]
+        POSTMAN["Postman / API clients"]
     end
 
-    E1 --> P1
-    E2 --> P1
-    E3 --> P1
-    E4 --> P1
-    E5 --> P1
+    subgraph EDGE["MuleSoft API entry"]
+        HTTP["HTTP Listener · :8081"]
+        RAML["RAML 1.0 contract"]
+        APIKIT["APIkit Router"]
+        CLIENT --> HTTP
+        POSTMAN --> HTTP
+        HTTP --> RAML --> APIKIT
+    end
 
-    P2 -. "Configured notification branch" .-> N1["Email Connector / SMTP"]
-    P2 -. "Configured notification branch" .-> N2["WhatsApp HTTP provider"]
-    P6 -. "Where configured" .-> N3["Amazon SNS connector"]
+    subgraph SERVICES["MuleSoft resource flows"]
+        direction TB
+        ACC["Customer & Account"]
+        PAY["Payments · Transfers · Deposit · Withdrawal"]
+        BEN["Beneficiaries"]
+        CARD["Cards"]
+        CREDIT["Loans · Fixed Deposit · Recurring Deposit · Salary"]
+        AUTH["OTP · WhatsApp Assistance"]
+        APIKIT --> ACC
+        APIKIT --> PAY
+        APIKIT --> BEN
+        APIKIT --> CARD
+        APIKIT --> CREDIT
+        APIKIT --> AUTH
+    end
 
-    P1 -. "Unhandled processor / connector error" .-> X["Global Error Handler"]
-    P2 -.-> X
-    P3 -.-> X
-    P4 -.-> X
-    P6 -.-> X
-    P7 -.-> X
-    X --> X2["Map error to HTTP status + JSON response<br/>and write diagnostic logs"]
-    P8 --> R["HTTP response to client"]
+    subgraph PROCESS["Shared flow processing pattern"]
+        direction TB
+        CAP["Capture body · path params · query params"]
+        DW["DataWeave 2.0 · normalize and transform"]
+        VALID{"Validation & business rules"}
+        READ["Snowflake read · current account / customer state"]
+        DECIDE{"Business decision"}
+        WRITE["Snowflake write · INSERT / UPDATE / DELETE"]
+        MAP["DataWeave response mapping"]
+        CAP --> DW --> VALID
+        VALID -->|Valid| READ --> DECIDE
+        VALID -->|Invalid| MAP
+        DECIDE -->|Approved| WRITE --> MAP
+        DECIDE -->|Rejected / missing| MAP
+    end
 
-    H[("Snowflake banking tables")] <--> P4
-    P6 --> H
-    P7 --> H
+    ACC --> CAP
+    PAY --> CAP
+    BEN --> CAP
+    CARD --> CAP
+    CREDIT --> CAP
+    AUTH --> CAP
+
+    subgraph DATA["Snowflake persistence"]
+        DB[("MYDATABASE.PUBLIC · banking tables")]
+        DDL["database/snowflake/*.sql · CREATE TABLE DDL"]
+        DDL -. "provisions missing tables; not runtime SQL" .-> DB
+    end
+    READ <--> DB
+    WRITE --> DB
+
+    subgraph OUTBOUND["Optional outbound integrations"]
+        SMTP["Email / SMTP"]
+        WA["WhatsApp HTTP provider"]
+        SNS["Amazon SNS · where configured"]
+    end
+    DW -. "notification branches in applicable flows" .-> SMTP
+    DW -. "notification branches in applicable flows" .-> WA
+    WRITE -. "where configured" .-> SNS
+
+    ERR["Global Error Handler · HTTP error mapping + logs"]
+    CAP -. "processing / connector errors" .-> ERR
+    DW -.-> ERR
+    VALID -.-> ERR
+    READ -.-> ERR
+    WRITE -.-> ERR
+
+    MAP --> RESPONSE["HTTP JSON response"]
+    ERR --> RESPONSE
+
+    classDef api fill:#e8f1ff,stroke:#3973b9,color:#15385b
+    classDef logic fill:#f1edff,stroke:#7961b5,color:#34265e
+    classDef data fill:#e4f6f4,stroke:#27877e,color:#164b46
+    classDef ext fill:#fff3df,stroke:#c18a2c,color:#65420d
+    class HTTP,RAML,APIKIT api
+    class CAP,DW,VALID,READ,DECIDE,WRITE,MAP logic
+    class DB,DDL data
+    class SMTP,WA,SNS ext
 ```
 
-### How a request moves through the actual Mule implementation
+### Snowflake data layer
 
-1. **Entry and routing:** A client sends an HTTP request to the Mule HTTP Listener on port `8081`. APIkit uses the RAML 1.0 contract to dispatch the resource and HTTP method to its implementation flow.
-2. **Request capture:** The resource flow captures body, path parameters and query parameters in Mule variables. For example, account operations use account-number variables; payment flows capture sender, beneficiary and amount values.
-3. **DataWeave processing:** DataWeave 2.0 prepares values and response payloads. Depending on the resource, this includes generating identifiers, mapping request fields, calculating a remaining balance or formatting a response.
-4. **Choice-based validation:** Choice processors route the request according to its business conditions. Examples in the implementation include checking an active account, detecting an existing customer/card/loan/salary record, checking available funds, validating a transfer amount and checking OTP status/expiry.
-5. **Snowflake read:** Snowflake SELECT operations load the state needed for the decision. Examples include looking up an account in `BANK_CUSTOMER_DATA`, a beneficiary in `BENEFICIARY_DETAILS`, a card in `CARDS`, or an OTP in `OTP_DETAILS`.
-6. **Persist the outcome:** When the flow's conditions allow the operation, Snowflake INSERT/UPDATE/DELETE processors persist the result. For example, deposit updates the account balance and appends a transaction object; salary creation inserts a `PENDING` salary record; OTP generation inserts a record with an expiry timestamp.
-7. **Response and notifications:** DataWeave maps the selected success or failure branch into JSON. Flows that have notification processors invoke their configured email/SMTP or WhatsApp provider route; notification handling is a side branch, not a prerequisite common to every API.
-8. **Errors:** The shared global error handler handles configured APIkit and processing errors, maps them to an HTTP response and supports diagnostic logging.
+The DDL directory contains table-creation scripts only. It provisions the tables used by the Mule flows; it is not a second runtime service and does not execute automatically when the Mule application starts.
 
-**Important:** The diagram shows the common implementation pattern, not a claim that every endpoint executes every box. Individual flows have their own processor order and branches. The UPI/IMPS/NEFT/RTGS and transfer flows implement application-side validation and Snowflake persistence; they do not by themselves connect to live interbank payment rails. Amazon SNS is shown as an optional integration point where configured, not as a step executed by every request.
+| Table | Role in the integration |
+|---|---|
+| `BANK_CUSTOMER_DATA` | Customer, account, balance and embedded transaction data |
+| `BANK_IFSC_MASTER` | Bank / IFSC reference data |
+| `BENEFICIARY_DETAILS` | Saved beneficiary records |
+| `CARDS` | Card records |
+| `LOAN` | Loan application records |
+| `FIXED_DEPOSIT_DETAILS` | Fixed-deposit records |
+| `RECURRING_DEPOSIT_DETAILS` | Recurring-deposit records |
+| `SALARY_DETAILS` | Salary credit records |
+| `MONEY_TRANSFER` | Money-transfer records |
+| `MONEY_TRANSFER_DETAILS` | Transfer detail records |
+| `OTP_DETAILS` | OTP lifecycle records |
+
+### Request lifecycle
+
+1. A client calls the HTTP Listener; APIkit matches the method and resource against the RAML contract.
+2. The resource flow captures request data and uses DataWeave to normalize values and prepare payloads.
+3. Validation and Choice processors apply the conditions implemented for that operation.
+4. Snowflake reads provide the current state needed by the business decision.
+5. Approved operations persist changes; rejected or missing-record paths build their corresponding responses.
+6. Applicable flows may invoke email, WhatsApp or SNS notification branches. These are not required steps for every endpoint.
+7. The global error handler maps configured failures to structured HTTP responses and diagnostic logs.
+
+**Architecture boundaries:** the diagram represents the shared processing pattern, not a mandatory sequence executed by every endpoint. The DDL files are database setup artifacts, not runtime components. The UPI/IMPS/NEFT/RTGS flows implement application-side logic and do not by themselves provide certified connectivity to live interbank payment networks. The Snowflake database/schema name shown above is the default used in the DDL examples; align it with the actual deployment configuration before execution.
 
 ## 🧰 Technology stack
 
