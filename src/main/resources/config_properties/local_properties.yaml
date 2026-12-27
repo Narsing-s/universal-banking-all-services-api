@@ -26,3 +26,6 @@ email:
 api:
   name: "universal-banking-all-services-sapi"
   version: "1.0.0"
+# Optional Twilio SMS integration. Leave blank to skip Twilio notifications.
+twilio:
+ accountSid: ""
