@@ -78,6 +78,10 @@ When an API behavior changes, review the full path:
 
 Prefer additive, backward-compatible changes. If a breaking change is necessary, explain why and document the migration path.
 
+## SQL catalogue synchronization
+
+When changing a Snowflake statement, update both the owning Mule XML flow and its matching file under [`database/snowflake/queries/`](database/snowflake/queries/README.md) in the same pull request. Keep named parameters aligned with the flow's Snowflake input-parameter map, identify the source flow in a SQL comment, and validate against the actual Snowflake schema using synthetic data. The SQL catalogue is not runtime-wired; changing it alone does not alter the deployed Mule application.
+
 ## 5. Validate before submitting
 
 Run the checks supported by your local environment:
