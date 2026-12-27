@@ -763,7 +763,12 @@ The remaining processors calculate/store deposit values and prepare the fixed-de
 The flow reads the account's balance, monthly salary and annual income before applying the salary/eligibility and EMI calculations in DataWeave. It also checks for an existing application of the same loan type in an active processing state:
 
 ```sql
-SELECT ACCOUNTNUMBER, BALANCE, MONTHLYSALARY, ANNUALINCOME
+SELECT
+    ACCOUNTNUMBER,
+    STATUS,
+    BALANCE,
+    MONTHLYSALARY,
+    (MONTHLYSALARY * 12) AS ANNUALINCOME
 FROM MYDATABASE.PUBLIC.BANK_CUSTOMER_DATA
 WHERE ACCOUNTNUMBER = :ACCOUNTNUMBER;
 ```
