@@ -188,7 +188,9 @@ var record = vars.db[0] default {}
 												<logger level="INFO" doc:name="SNS Response" doc:id="6731a96c-d14c-4eba-9b7b-30dd8f37fa17" message="#[payload]" />
 											</route>
 											<route >
-												<logger level="INFO" doc:name="Befrore twilio message services" doc:id="25456060-0ebe-48fb-9922-c1533e332b2c" message="=============Befrore exotel message services=======" />
+												<choice doc:name="Twilio notification enabled only when configured">
+									<when expression="#[!isEmpty('${twilio.accountSid}')]">
+<logger level="INFO" doc:name="Befrore twilio message services" doc:id="25456060-0ebe-48fb-9922-c1533e332b2c" message="=============Befrore exotel message services=======" />
 												<http:request method="POST" doc:name="Request send to the twilio services to send messges to the respective users" doc:id="fda4a958-5af6-4d6d-b5bd-111e225dd8c7" config-ref="HTTP_Request_configuration2" path="/2010-04-01/Accounts/${twilio.accountSid}/Messages.json" >
 													<http:body ><![CDATA[#[%dw 2.0
 output application/x-www-form-urlencoded
@@ -205,6 +207,11 @@ output application/x-www-form-urlencoded
 }]]]></http:body>
 												</http:request>
 												<logger level="INFO" doc:name="After twilio message services response" doc:id="1d6d3c63-6b8f-4205-871c-22e576530078" message="=============After exotel message services response===========" />
+									</when>
+									<otherwise>
+										<logger level="INFO" doc:name="Twilio skipped" message="Twilio notification skipped because twilio.accountSid is not configured." />
+									</otherwise>
+								</choice>
 											</route>
 										</scatter-gather>
 									</route>
