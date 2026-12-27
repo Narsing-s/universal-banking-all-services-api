@@ -1217,14 +1217,38 @@ These are roadmap ideas, not claims that every item is already implemented.
 
 The emphasis is not only on exposing endpoints — it is on connecting complete customer journeys and understanding how data and decisions move across services.
 
+## 🤝 Contributing
+
+Contributions that improve API quality, integration reliability, documentation and developer experience are welcome.
+
+Before opening a pull request:
+
+1. Read [CONTRIBUTING.md](CONTRIBUTING.md) and follow the project workflow.
+2. Open an issue first for substantial changes so the scope can be discussed.
+3. Keep changes focused and compatible with the existing MuleSoft API contract.
+4. Update RAML examples and documentation whenever request or response contracts change.
+5. Add or update MUnit tests for changed flows where practical.
+6. Run the Maven validation/build steps available in your environment and include the result in the pull request.
+7. Never commit credentials, tokens, private keys, real customer records or production configuration.
+
+By submitting a contribution, you agree that your contribution is provided under the repository's Apache License 2.0.
+
+## 🔐 Security disclosures
+
+Please do not report vulnerabilities in public issues. Contact the repository maintainer privately through the contact options on the [GitHub profile](https://github.com/Narsing-s) and include reproduction steps without exposing real customer data or active credentials.
+
+Use synthetic data for development and testing. Before sharing or deploying this project, review local configuration files and Git history for secrets. If a credential has been committed, revoke or rotate it; deleting it from the latest file alone does not invalidate the exposed credential.
+
 ## 📄 License
 
-This repository includes a [LICENSE](LICENSE) file. Refer to it for the applicable terms.
+This project is licensed under the **Apache License, Version 2.0**. You may use, modify and distribute the project subject to the license terms.
+
+See the [LICENSE](LICENSE) file for the complete license text and [NOTICE](NOTICE) if one is provided.
 
 ---
 
 <p align="center">
   <strong>Built to connect banking services. Designed around complete customer journeys.</strong>
   <br/>
-  <sub>Universal Banking — All Services API · MuleSoft · Snowflake</sub>
+  <sub>Universal Banking — All Services API · MuleSoft · Snowflake · Apache-2.0</sub>
 </p>
