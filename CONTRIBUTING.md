@@ -1,87 +1,141 @@
-# Contributing to Universal Banking — All Services API
+<p align="center">
+  <strong>🧩 HELP MAKE THE BANKING FLOWS BETTER</strong>
+  <br/>
+  <em>Small, tested, clearly explained contributions make this integration project stronger.</em>
+</p>
 
-Thank you for considering a contribution. This repository is a MuleSoft API-led integration project, and contributions should improve correctness, maintainability, security, interoperability or developer experience without overstating production readiness.
+# Contributing
 
-## Project principles
+Thank you for your interest in improving **Universal Banking — All Services API**. This repository demonstrates banking-service orchestration with MuleSoft, RAML, DataWeave and Snowflake. Contributions are welcome across implementation quality, API design, testing, security and documentation.
 
-- Preserve the existing MuleSoft API-led architecture and established resource contracts unless a change is intentionally proposed.
-- Keep RAML, Mule implementation flows, DataWeave transformations and documentation aligned.
-- Prefer small, reviewable changes over broad unrelated rewrites.
-- Treat banking, identity and customer data as sensitive.
-- Do not describe simulated or application-level payment flows as connections to live banking rails.
+## The contribution path
 
-## Before you start
+```text
+Explore the project
+      ↓
+Discuss the change
+      ↓
+Create a focused branch
+      ↓
+Implement + test
+      ↓
+Document the impact
+      ↓
+Open a pull request
+      ↓
+Review and refine
+```
 
-1. Review the README and the RAML contract at `src/main/resources/api/universal-banking-all-services-sapi.raml`.
-2. Check existing issues and pull requests for related work.
-3. For a significant feature or breaking API change, open an issue first to discuss the design and compatibility impact.
-4. Confirm that your development environment uses the supported Java and Mule Runtime versions documented in the README.
+## 1. Start with the project context
 
-## Development workflow
+Before changing code, review:
 
-1. Fork the repository.
-2. Create a focused branch from the default branch:
+- [README and architecture](README.md)
+- [RAML API contract](src/main/resources/api/universal-banking-all-services-sapi.raml)
+- [Maven project configuration](pom.xml)
 
-   ```bash
-   git checkout -b feature/short-description
-   ```
+For a substantial feature or a breaking API change, open an issue first to discuss the proposed behavior and compatibility impact.
 
-3. Implement the change with clear naming and minimal unrelated edits.
-4. Update the RAML contract when resource paths, query parameters, request bodies, response schemas or status codes change.
-5. Update relevant Mule XML flows and DataWeave mappings together with the contract.
-6. Add or update MUnit tests for success, validation, not-found and failure paths where practical.
-7. Update README examples and operational notes when behavior or setup changes.
-8. Run the checks available in your environment:
+## 2. Choose a contribution area
 
-   ```bash
-   mvn clean test
-   mvn clean package
-   ```
+| Area | Useful contributions |
+|---|---|
+| API contract | Clear RAML types, examples, validation and consistent response definitions |
+| Mule implementation | Readable flows, predictable routing and maintainable error handling |
+| DataWeave | Explicit transformations, null handling and reusable mapping logic |
+| Data layer | Parameterized SQL, data consistency and safe database access |
+| Quality | MUnit coverage, edge cases and regression tests |
+| Documentation | Setup clarity, request examples, architecture and troubleshooting |
 
-   Some connector dependencies require authenticated access to MuleSoft Exchange, and integration tests may require configured external services. Clearly identify any checks that could not be run.
+## 3. Work in a focused branch
 
-9. Review the final diff for accidental configuration, generated files, credentials or customer information.
-10. Push your branch and open a pull request against the default branch.
+Fork the repository, clone your fork and create a branch:
 
-## Commit messages
+```bash
+git clone https://github.com/<your-account>/universal-banking-all-services-api.git
+cd universal-banking-all-services-api
+git checkout -b feat/short-description
+```
 
-Use short, descriptive commit messages. Suggested prefixes:
+Use a branch prefix that describes the work:
 
-- `feat:` — new capability
-- `fix:` — defect correction
-- `docs:` — documentation-only change
-- `test:` — test additions or updates
-- `refactor:` — internal restructuring without intended behavior change
-- `security:` — security hardening
+- `feat/` — new capability
+- `fix/` — bug fix
+- `docs/` — documentation
+- `test/` — tests
+- `refactor/` — internal improvement
+- `security/` — security hardening
 
-Example: `feat: add account statement response mapping`
+## 4. Keep the layers in sync
 
-## Pull request checklist
+When an API behavior changes, review the full path:
 
-- [ ] The purpose and impact of the change are explained.
-- [ ] Existing behavior is preserved unless the PR explicitly documents a change.
-- [ ] RAML, Mule flows and DataWeave mappings are consistent.
+1. Update the RAML contract when paths, methods, parameters, request bodies, response schemas or status codes change.
+2. Update the corresponding Mule flow and DataWeave mapping.
+3. Update database operations and parameter maps when persistence behavior changes.
+4. Add or update MUnit tests for successful, invalid, missing-record and failure scenarios where practical.
+5. Refresh README examples and operational notes.
+
+Prefer additive, backward-compatible changes. If a breaking change is necessary, explain why and document the migration path.
+
+## 5. Validate before submitting
+
+Run the checks supported by your local environment:
+
+```bash
+mvn clean test
+mvn clean package
+```
+
+Some MuleSoft dependencies require access to Anypoint Exchange, and integration tests may need configured external services. In your pull request, state which commands ran, whether they passed, and any checks blocked by missing external configuration. Do not report an unrun check as passing.
+
+## 6. Security is part of the implementation
+
+- Never commit passwords, API tokens, private keys, OTP values or real customer information.
+- Use environment-specific secure properties or your approved secret manager for credentials.
+- Use synthetic accounts and test data only.
+- Do not log sensitive identity, account, card or authentication data.
+- Use parameterized database statements and least-privilege database access.
+- Consider idempotency, duplicate requests and transaction consistency for money-related operations.
+- Do not represent application-side payment logic as a live connection to UPI, IMPS, NEFT, RTGS, NPCI or RBI systems without the required authorized integrations.
+
+If you find an exposed credential, revoke or rotate it immediately. Removing it from the latest file does not remove it from Git history.
+
+## 7. Pull request checklist
+
+Copy this checklist into your pull request:
+
+- [ ] The change has a clear purpose and limited scope.
+- [ ] Existing behavior and API compatibility have been considered.
+- [ ] RAML, Mule flows, DataWeave and persistence logic agree.
 - [ ] Relevant tests were added or updated.
-- [ ] Build/test results and any limitations are reported honestly.
-- [ ] Documentation and examples are updated.
-- [ ] No secrets, tokens, private keys, personal data or production configuration are included.
-- [ ] Breaking changes and migration considerations are clearly identified.
+- [ ] Build and test results are reported accurately.
+- [ ] Documentation and examples reflect the new behavior.
+- [ ] No credentials, secrets or customer data are included.
+- [ ] Breaking changes and migration notes are documented.
 
-## API and banking safety expectations
+## 8. Commit message style
 
-- Validate input at the API boundary and enforce business rules in the implementation.
-- Do not log passwords, OTP values, access tokens, full card details or sensitive identity data.
-- Use parameterized database operations and least-privilege database credentials.
-- Avoid duplicate financial side effects; consider idempotency and transaction consistency when changing payment-related flows.
-- Use synthetic accounts and test amounts only.
-- Do not connect to or imply certification by UPI, IMPS, NEFT, RTGS, NPCI or RBI without the required approved integration and authorization.
+Keep commit messages short and action-oriented:
 
-## Security vulnerabilities
+```text
+feat: add account statement filtering
+fix: handle missing beneficiary response
+docs: clarify local Snowflake setup
+test: cover invalid transfer amount
+security: move provider token to secure config
+```
 
-Do not publish vulnerability details, active credentials or exploit instructions in public issues. Contact the maintainer privately through the contact options on https://github.com/Narsing-s. Include a concise impact description and safe reproduction steps.
+## Reporting a security issue
 
-If you discover a committed credential, notify the maintainer and rotate or revoke it immediately. Removing a secret from the latest commit does not make an exposed credential safe.
+Please do not publish vulnerability details or active credentials in public issues. Contact the maintainer privately through the contact options on [the GitHub profile](https://github.com/Narsing-s). Include a concise impact summary and safe reproduction steps.
 
 ## License
 
-By contributing, you agree that your contributions are submitted under the [Apache License 2.0](LICENSE). You retain copyright in your contributions while granting the rights described by that license.
+By contributing, you agree that your contributions are submitted under the [Apache License, Version 2.0](LICENSE). You retain copyright in your contributions while granting the rights described by that license.
+
+---
+
+<p align="center">
+  <sub>Thank you for helping make the project clearer, safer and more reliable.</sub>
+</p>
