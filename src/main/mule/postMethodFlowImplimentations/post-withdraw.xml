@@ -124,7 +124,9 @@ WHERE ACCOUNTNUMBER = :accountNumber;]]></snowflake:sql>
 										<scatter-gather doc:name="Scatter-Gather" doc:id="1383702f-1e4f-430b-bd98-eadc1b5f9174" >
 											<route >
 												<logger level="INFO" doc:name="Before Ultramsg service" doc:id="527bee4b-df03-49c6-8834-e0b650a8203a" message="===========Before Ultramsg service===========" />
-												<http:request method="POST" doc:name="Request send to the ultramsg services and message sent to the respective users" doc:id="d098f3ff-3660-42f9-9a96-e0d44a8dcd89" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" >
+												<choice doc:name="UltraMsg optional">
+												  <when expression="#[!isEmpty(p('ultramsg.token'))]">
+												    <http:request method="POST" doc:name="Request send to the ultramsg services and message sent to the respective users" doc:id="d098f3ff-3660-42f9-9a96-e0d44a8dcd89" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" >
 													<http:body ><![CDATA[#[%dw 2.0
 output application/x-www-form-urlencoded
 var record = vars.db[0] default {}
@@ -156,13 +158,20 @@ var record = vars.db[0] default {}
 	token : "s4gyjlv0audzesjd"
 }]]]></http:query-params>
 												</http:request>
+												  </when>
+												  <otherwise>
+												    <logger level="INFO" doc:name="UltraMsg optional skipped" message="UltraMsg notification skipped because ultramsg.token is not configured." />
+												  </otherwise>
+												</choice>
 												<logger level="INFO" doc:name="UltraMsg Response" doc:id="b0eed42a-50bd-4896-8d53-805de92daa75" message="#[write(payload,'application/json')]" />
 											</route>
 											<route >
 												<logger level="INFO" doc:name="Before AWS SNS connector" doc:id="648bf596-4beb-4b80-82b6-4aa64ff41684" message="=============Before AWS SNS connector==========" />
 												<choice doc:name="AWS SNS notification enabled only when configured">
 													<when expression="#[p('aws.accessKeyId') != 'DISABLED' and p('aws.secretAccessKey') != 'DISABLED']">
-														<sns:publish doc:name="publish messages into the sns services and send mesg to the respective users" doc:id="7839f236-cea4-4a33-a2b9-576134439681" config-ref="Amazon_SNS_configuration" phoneNumber='#["+91" ++ (vars.mobileNumber as String)]'>
+														<choice doc:name="AWS SNS optional">
+														  <when expression="#[p('aws.accessKeyId') != 'DISABLED' and p('aws.secretAccessKey') != 'DISABLED']">
+														    <sns:publish doc:name="publish messages into the sns services and send mesg to the respective users" doc:id="7839f236-cea4-4a33-a2b9-576134439681" config-ref="Amazon_SNS_configuration" phoneNumber='#["+91" ++ (vars.mobileNumber as String)]'>
 														<sns:message ><![CDATA[#[%dw 2.0
 														output application/java
 														
@@ -187,6 +196,11 @@ var record = vars.db[0] default {}
 														"Customer Relationship Team\n" ++
 														(record.BANKNAME default "Real Bank")]]]></sns:message>
 														</sns:publish>
+														  </when>
+														  <otherwise>
+														    <logger level="INFO" doc:name="AWS SNS optional skipped" message="AWS SNS notification skipped because AWS credentials are not configured." />
+														  </otherwise>
+														</choice>
 													</when>
 													<otherwise>
 														<logger level="INFO" doc:name="AWS SNS skipped" message="AWS SNS notification skipped because AWS credentials are not configured." />
