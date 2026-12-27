@@ -1200,20 +1200,23 @@ Use the RAML examples as a starting point, but always follow the current schema 
 
 ## ❄️ Snowflake data layer
 
-Snowflake is the persistence layer used by the Mule flows. The repository references banking data objects for customers/accounts, cards, OTPs, transfers, deposits, beneficiaries, loans and salary records. Examples of table names used in the flows include:
+Snowflake is the persistence layer used by the Mule flows. The repository now keeps a centralized, domain-organized SQL catalogue under **[`database/snowflake/queries/`](database/snowflake/queries/README.md)**.
 
-- `BANK_CUSTOMER_DATA`
-- `BANK_IFSC_MASTER`
-- `CARDS`
-- `OTP_DETAILS`
-- `MONEY_TRANSFER_DETAILS`
-- `BENEFICIARY_DETAILS`
-- `LOAN`
-- `FIXED_DEPOSIT_DETAILS`
-- `RECURRING_DEPOSIT_DETAILS`
-- `SALARY_DETAILS`
+| SQL catalogue | Banking domain |
+|---|---|
+| [Accounts & customers](database/snowflake/queries/accounts-customers.sql) | Customer lookup, account creation, profile updates, balance operations |
+| [Loans](database/snowflake/queries/loans.sql) | Loan validation, duplicate checks, creation and retrieval |
+| [Beneficiaries](database/snowflake/queries/beneficiaries.sql) | Beneficiary validation, creation, lookup and deletion |
+| [Cards](database/snowflake/queries/cards.sql) | Card validation, creation and masked retrieval |
+| [Deposits](database/snowflake/queries/deposits.sql) | Fixed and recurring deposits |
+| [Salary](database/snowflake/queries/salary.sql) | Salary credit, status updates and history |
+| [OTP](database/snowflake/queries/otp.sql) | OTP generation and verification |
+| [Transfers & payments](database/snowflake/queries/transfers-payments.sql) | Internal transfers, UPI, IMPS, NEFT, RTGS and transaction history |
 
-The exact SQL, column names and required objects are defined by the Mule XML flows. Before testing, ensure the configured Snowflake role has the required warehouse, database, schema and table privileges, and that the database objects match the SQL used by the application.
+The existing [loan table DDL](database/snowflake/create-loan-table.sql) is retained. Table names referenced by the current flows include `BANK_CUSTOMER_DATA`, `BANK_IFSC_MASTER`, `CARDS`, `OTP_DETAILS`, `MONEY_TRANSFER_DETAILS`, `MONEY_TRANSFER`, `BENEFICIARY_DETAILS`, `LOAN`, `FIXED_DEPOSIT_DETAILS`, `RECURRING_DEPOSIT_DETAILS` and `SALARY_DETAILS`.
+
+**Important implementation note:** the SQL catalogue is a centralized documentation/review copy of statements currently embedded in Mule XML. The XML flow definitions remain the runtime source of truth; changing a catalogue file alone does not change application behavior. Update both the Mule flow and its matching catalogue entry together. Named parameters must continue to match the corresponding Snowflake input-parameter map. See the [SQL catalogue guide](database/snowflake/queries/README.md) before running or modifying statements.
+
 
 ## 🔐 Security and responsible use
 
