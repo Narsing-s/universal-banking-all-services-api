@@ -1,0 +1,12 @@
+{
+  "name": "universal-banking-operations-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "No-dependency web console for the Universal Banking MuleSoft API",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
