@@ -352,7 +352,9 @@ output application/json
 										<logger level="INFO" doc:name="Before upi payment detailes send to whatsapp to respective user" doc:id="d8a6ff2e-5433-4d92-a858-3dc96c95cef5" message="=========Before upi payment detailes send to whatsapp to respective user========" />
 										<try doc:name="Try" doc:id="2d1aae6d-12ed-4015-96c9-19dd6032cbfa">
 											<logger level="INFO" doc:name="Logger" doc:id="4c4a709f-9fa2-4014-b8d6-3e30770770a1" message="'Payload = #[write(payload,&quot;application/json&quot;)]'" />
-																							<http:request method="POST" doc:name="Request send to whatsapp assistant" doc:id="705eb6b0-d11a-427a-88c8-eac36eeec9e8" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" sendCorrelationId="ALWAYS">
+																							<choice doc:name="UltraMsg optional">
+																							  <when expression="#[!isEmpty(p('ultramsg.token'))]">
+																							    <http:request method="POST" doc:name="Request send to whatsapp assistant" doc:id="705eb6b0-d11a-427a-88c8-eac36eeec9e8" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" sendCorrelationId="ALWAYS">
 												<http:body><![CDATA[#[%dw 2.0
 output application/x-www-form-urlencoded
 ---
@@ -409,12 +411,13 @@ output application/x-www-form-urlencoded
 
         "Thank you for banking with Real Bank. 🏦"
 }]]]></http:body>
-												<http:query-params><![CDATA[#[output application/json
----
-{
-	token : "s4gyjlv0audzesjd"
-}]]]></http:query-params>
+												
 											</http:request>
+																							  </when>
+																							  <otherwise>
+																							    <logger level="INFO" doc:name="UltraMsg skipped" message="UltraMsg notification skipped because ultramsg.token is not configured." />
+																							  </otherwise>
+																							</choice>
 																							<set-variable value="SENT" doc:name="whatsappStatus" doc:id="635b23ce-e342-44cb-bfea-0d653276e9aa" variableName="whatsappStatus" />
 											<set-variable value="null" doc:name="whatsappError" doc:id="bcb49de2-aea7-4c4c-b08c-3535ef39e2a6" variableName="whatsappError" />
 											<error-handler>
@@ -430,7 +433,9 @@ output application/x-www-form-urlencoded
 																						<logger level="INFO" doc:name="before upi payment sends to the senders whatsapp" doc:id="cfef0a46-1f74-4867-bbaa-07c14bef1ef4" message="===========before upi payment sends to the senders whatsapp==========="/>
 																						<try doc:name="Try" doc:id="1d1a6067-6f79-400b-bf81-1da10e410484" >
 																							<logger level="INFO" doc:name="Logger" doc:id="351ee81b-1ba5-4b1b-b3a1-2502121ade34" message="'Payload = #[write(payload,&quot;application/json&quot;)]'" />
-																							<http:request method="POST" doc:name="Request send to whatsapp assistant" doc:id="28789a15-465d-41d1-ab9e-8bf428b3e296" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" sendCorrelationId="ALWAYS" >
+																							<choice doc:name="UltraMsg optional">
+																							  <when expression="#[!isEmpty(p('ultramsg.token'))]">
+																							    <http:request method="POST" doc:name="Request send to whatsapp assistant" doc:id="28789a15-465d-41d1-ab9e-8bf428b3e296" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" sendCorrelationId="ALWAYS" >
 																								<http:body ><![CDATA[#[%dw 2.0
 output application/x-www-form-urlencoded
 ---
@@ -485,12 +490,13 @@ output application/x-www-form-urlencoded
 
         "Thank you for banking with Real Bank. 🏦"
 }]]]></http:body>
-																								<http:query-params ><![CDATA[#[output application/json
----
-{
-	token : "s4gyjlv0audzesjd"
-}]]]></http:query-params>
+																								
 																							</http:request>
+																							  </when>
+																							  <otherwise>
+																							    <logger level="INFO" doc:name="UltraMsg skipped" message="UltraMsg notification skipped because ultramsg.token is not configured." />
+																							  </otherwise>
+																							</choice>
 																							<set-variable value="SENT" doc:name="whatsappStatus" doc:id="987593e5-6bfd-4838-8a76-ca9ba503c0fe" variableName="whatsappStatus" />
 																							<set-variable value="null" doc:name="whatsappError" doc:id="73f738ad-1e45-41d4-b268-699ab287bbb3" variableName="whatsappError" />
 																							<error-handler >
