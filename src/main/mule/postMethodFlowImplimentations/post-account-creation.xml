@@ -31,10 +31,9 @@ http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mul
     (
         SELECT c.ACCOUNTNUMBER
         FROM BANK_CUSTOMER_DATA c
-        WHERE c.AADHAARNUMBER = :aadhaarNumber
-          AND UPPER(c.BANKNAME) = UPPER(:bankName)
-          AND c.MOBILENUMBER = :mobileNumber
-          AND UPPER(c.EMAIL) = UPPER(:email)
+        WHERE TRIM(c.AADHAARNUMBER) = TRIM(:aadhaarNumber)
+          AND UPPER(TRIM(c.BANKNAME)) = UPPER(TRIM(:bankName))
+        ORDER BY c.ACCOUNTNUMBER
         LIMIT 1
     ) AS EXISTING_ACCOUNTNUMBER
 FROM BANK_IFSC_MASTER i
@@ -44,9 +43,7 @@ output application/json
 ---
 {
 	"bankName": vars.inputAttributes.bankName,
-	"aadhaarNumber": vars.inputAttributes.aadhaarNumber,
-	"mobileNumber": vars.inputPayload.mobileNumber,
-	"email": vars.inputPayload.email
+	"aadhaarNumber": vars.inputAttributes.aadhaarNumber
 }]]]></snowflake:input-parameters>
 		</snowflake:select>
 		<logger level="INFO" doc:name="After Database" doc:id="e9700f60-d68e-4f05-9740-eac9d4711026" message="==========After Database===========" />
