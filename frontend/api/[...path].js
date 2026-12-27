@@ -6,11 +6,6 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ error: "Method not allowed" });
   }
 
-  if (req.method === "OPTIONS") {
-    res.setHeader("Allow", [...ALLOWED_METHODS].join(", "));
-    return res.status(204).end();
-  }
-
   const configuredOrigin = process.env.MULESOFT_API_URL;
   if (!configuredOrigin) {
     return res.status(503).json({
@@ -29,8 +24,10 @@ module.exports = async function handler(req, res) {
 
   try {
     const incoming = new URL(req.url, "https://vercel.invalid");
-    const upstreamPath = incoming.pathname.replace(/^\/api(?=\/|$)/, "") || "/";
-    const upstreamUrl = new URL(upstreamPath + incoming.search, origin);
+
+    // MuleSoft's HTTP Listener is configured for /api/*, so preserve the
+    // /api prefix when forwarding /api/health and all banking operations.
+    const upstreamUrl = new URL(incoming.pathname + incoming.search, origin);
 
     const headers = {};
     for (const name of ["accept", "content-type", "authorization", "x-api-key", "x-correlation-id"]) {
