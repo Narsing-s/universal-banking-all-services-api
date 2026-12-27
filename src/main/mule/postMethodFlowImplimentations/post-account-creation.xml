@@ -52,8 +52,6 @@ LEFT JOIN BANK_CUSTOMER_DATA c
     )
 WHERE UPPER(TRIM(i.BANK_NAME)) = UPPER(TRIM(:bankName))
 QUALIFY ROW_NUMBER() OVER (ORDER BY i.IFSC_CODE, c.ACCOUNTNUMBER) = 1;]]></snowflake:sql>
-WHERE UPPER(TRIM(i.BANK_NAME)) = UPPER(TRIM(:bankName))
-QUALIFY ROW_NUMBER() OVER (ORDER BY i.IFSC_CODE, c.ACCOUNTNUMBER) = 1;]]></snowflake:sql>
 			<snowflake:input-parameters ><![CDATA[#[%dw 2.0
 output application/json
 ---
