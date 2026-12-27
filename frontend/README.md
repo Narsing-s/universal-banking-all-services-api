@@ -4,7 +4,7 @@ A responsive, no-framework digital banking interface for the existing MuleSoft U
 
 ## Deploy on Vercel
 
-The frontend calls same-origin `/api/*` routes. The Vercel serverless proxy forwards those requests to MuleSoft using the server-side `MULESOFT_API_URL` environment variable.
+The frontend calls same-origin `/api/*` routes. The Vercel serverless proxy forwards those requests to the configured MuleSoft endpoint. The deployed CloudHub endpoint is supplied as a server-side default; `MULESOFT_API_URL` can override it per environment.
 
 1. Link this repository to a Vercel project and set its Root Directory to `frontend`.
 2. In **Vercel → Project → Settings → Environment Variables**, add:
