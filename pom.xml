@@ -45,7 +45,7 @@
 						<applicationName>${cloudhub2.applicationName}</applicationName>
 						<replicas>${cloudhub2.replicas}</replicas>
 						<vCores>${cloudhub2.vCores}</vCores>
-						<businessGroup>${anypoint.businessGroupId}</businessGroup>
+						<businessGroupId>${anypoint.businessGroupId}</businessGroupId>
 						<connectedAppClientId>${anypoint.connectedApp.clientId}</connectedAppClientId>
 						<connectedAppClientSecret>${anypoint.connectedApp.clientSecret}</connectedAppClientSecret>
 						<connectedAppGrantType>client_credentials</connectedAppGrantType>
