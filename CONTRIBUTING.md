@@ -78,9 +78,9 @@ When an API behavior changes, review the full path:
 
 Prefer additive, backward-compatible changes. If a breaking change is necessary, explain why and document the migration path.
 
-## SQL catalogue synchronization
+## Snowflake DDL synchronization
 
-When changing a Snowflake statement, update both the owning Mule XML flow and its matching file under [`database/snowflake/queries/`](database/snowflake/queries/README.md) in the same pull request. Keep named parameters aligned with the flow's Snowflake input-parameter map, identify the source flow in a SQL comment, and validate against the actual Snowflake schema using synthetic data. The SQL catalogue is not runtime-wired; changing it alone does not alter the deployed Mule application.
+Keep database table definitions under [`database/snowflake/`](database/snowflake/). These files are for table creation/schema setup (`CREATE TABLE` DDL), not copies of SELECT, INSERT, UPDATE or DELETE statements. When a Mule flow starts using a new table or changes the columns it requires, update the matching DDL and document the source flow. Validate the schema against a development Snowflake database with synthetic data. DDL documentation does not change runtime Mule behavior by itself.
 
 ## 5. Validate before submitting
 
