@@ -485,6 +485,14 @@ types:
 /accounts:
 
   post:
+    description: Create a bank account. Reuse the same Idempotency-Key only when retrying the same request; use a new key for a new account.
+    headers:
+      Idempotency-Key:
+        type: string
+        required: true
+        minLength: 8
+        maxLength: 128
+        description: Unique key for this account creation request.
     queryParameters:
       aadhaarNumber:
         type: string
@@ -539,6 +547,13 @@ DCCBS
             type: MessageResponse
             example:
               message: "Invalid request data"
+      409:
+        description: This Idempotency-Key has already been used.
+        body:
+          application/json:
+            type: MessageResponse
+            example:
+              message: "Duplicate account creation request"
 
   get:
     queryParameters:
