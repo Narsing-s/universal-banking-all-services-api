@@ -36,7 +36,7 @@ http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/cor
         <!-- Return CORS preflight responses before APIKit routing. -->
         <choice>
             <when expression="#[attributes.method == 'OPTIONS']">
-                <set-variable variableName="httpStatus" value="204" />
+                <set-variable variableName="httpStatus" value="#[204]" />
                 <set-payload value="#[null]" />
             </when>
             <otherwise>
