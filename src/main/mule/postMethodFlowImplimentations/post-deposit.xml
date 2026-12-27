@@ -109,29 +109,36 @@ output application/x-www-form-urlencoded
 							</route>
 							<route>
 								<logger level="INFO" doc:name="Before AWS SNS connector" doc:id="ce8b2309-bb35-4d2f-b346-23c832d2e082" message="=============Before AWS SNS connector==========" />
-								<sns:publish doc:name="Publish the request mesg into sns services and sent to the respective users" doc:id="22ffd777-9efa-46de-b046-ea89c5ab877d" config-ref="Amazon_SNS_configuration" phoneNumber='#["+91" ++ vars.mobileNumber]'>
-									<sns:message><![CDATA[#[%dw 2.0
-output application/java
-
----
-"🏦 " ++ (vars.inputpayload.BANKNAME[0] default "Real Bank") ++ "\n\n" ++
-"✅ DEPOSIT SUCCESSFUL\n\n" ++
-"Dear " ++ (vars.inputpayload.FULLNAME[0] default "Customer") ++ ",\n\n" ++
-"Your deposit transaction has been completed successfully.\n\n" ++
-"Transaction Details\n" ++
-"------------------------------\n" ++
-"Account Number : " ++ ((vars.dbAccount[0].ACCOUNTNUMBER default vars.accountNumber) as String) ++ "\n" ++
-"Transaction ID : " ++ (vars.transactionId as String) ++ "\n" ++
-"Amount Credited : ₹" ++ ((vars.amount default 0) as String) ++ "\n" ++
-"Available Balance : ₹" ++ ((vars.db.BALANCE[0] default 0) as String) ++ "\n" ++
-"Date & Time : " ++ ((now()) as String {format:"dd-MMM-yyyy hh:mm a"}) ++ "\n" ++
-"Status : SUCCESS\n\n" ++
-"Thank you for banking with " ++ (vars.inputpayload.BANKNAME[0] default "Real Bank") ++ ".\n\n" ++
-"Security Tip: Never share your OTP, ATM PIN or CVV with anyone.\n\n" ++
-"Regards,\n" ++
-"Customer Relationship Team\n" ++
-(vars.inputpayload.BANKNAME[0] default "Real Bank")]]]></sns:message>
-								</sns:publish>
+								<choice doc:name="AWS SNS notification enabled only when configured">
+									<when expression="#[p('aws.accessKeyId') != 'DISABLED' and p('aws.secretAccessKey') != 'DISABLED']">
+										<sns:publish doc:name="Publish the request mesg into sns services and sent to the respective users" doc:id="22ffd777-9efa-46de-b046-ea89c5ab877d" config-ref="Amazon_SNS_configuration" phoneNumber='#["+91" ++ vars.mobileNumber]'>
+										<sns:message><![CDATA[#[%dw 2.0
+										output application/java
+										
+										---
+										"🏦 " ++ (vars.inputpayload.BANKNAME[0] default "Real Bank") ++ "\n\n" ++
+										"✅ DEPOSIT SUCCESSFUL\n\n" ++
+										"Dear " ++ (vars.inputpayload.FULLNAME[0] default "Customer") ++ ",\n\n" ++
+										"Your deposit transaction has been completed successfully.\n\n" ++
+										"Transaction Details\n" ++
+										"------------------------------\n" ++
+										"Account Number : " ++ ((vars.dbAccount[0].ACCOUNTNUMBER default vars.accountNumber) as String) ++ "\n" ++
+										"Transaction ID : " ++ (vars.transactionId as String) ++ "\n" ++
+										"Amount Credited : ₹" ++ ((vars.amount default 0) as String) ++ "\n" ++
+										"Available Balance : ₹" ++ ((vars.db.BALANCE[0] default 0) as String) ++ "\n" ++
+										"Date & Time : " ++ ((now()) as String {format:"dd-MMM-yyyy hh:mm a"}) ++ "\n" ++
+										"Status : SUCCESS\n\n" ++
+										"Thank you for banking with " ++ (vars.inputpayload.BANKNAME[0] default "Real Bank") ++ ".\n\n" ++
+										"Security Tip: Never share your OTP, ATM PIN or CVV with anyone.\n\n" ++
+										"Regards,\n" ++
+										"Customer Relationship Team\n" ++
+										(vars.inputpayload.BANKNAME[0] default "Real Bank")]]]></sns:message>
+										</sns:publish>
+									</when>
+									<otherwise>
+										<logger level="INFO" doc:name="AWS SNS skipped" message="AWS SNS notification skipped because AWS credentials are not configured." />
+									</otherwise>
+								</choice>
 								<logger level="INFO" doc:name="SNS Response" doc:id="0463fd45-a998-432f-b66b-004822471188" message="#[payload]" />
 							</route>
 							<route>
