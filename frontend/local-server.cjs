@@ -4,7 +4,7 @@ const path = require("node:path");
 
 const ROOT = __dirname;
 const PORT = Number(process.env.PORT || 5173);
-const API_ORIGIN = process.env.API_ORIGIN || "http://localhost:8081";
+const API_ORIGIN = process.env.API_ORIGIN || "https://universal-banking-all-services-sapi-ltsmo3.5sc6y6-2.usa-e2.cloudhub.io";
 const MIME = {".html":"text/html; charset=utf-8",".css":"text/css; charset=utf-8",".js":"text/javascript; charset=utf-8",".json":"application/json; charset=utf-8",".svg":"image/svg+xml"};
 
 const server = http.createServer((req,res) => {
