@@ -9,7 +9,7 @@ http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/em
 http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
 http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd">
 	
-	<flow name="post:\accounts:application\json:universal-banking-all-services-sapi-config">
+	<flow name="post:\accounts:application\json:universal-banking-all-services-sapi-config" maxConcurrency="1">
 		<logger level="INFO" doc:name="Start Flow" doc:id="130ba171-4ed5-4474-9de5-16199b8e5ec1" message="----------------------------Start Flow--------------------" />
 		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	aadhaarNumber: attributes.queryParams.aadhaarNumber,&#10;	bankName: attributes.queryParams.bankName&#10;}]" doc:name="inputAttributes" doc:id="2edf4fd7-738c-442a-a479-535ef1abd4b9" variableName="inputAttributes" />
 		<set-variable value="#[%dw 2.0&#10;output application/json&#10;var inp = []&#10;---&#10;inp&lt;&lt;payload reduce ((item, accumulator) -&gt; item)]" doc:name="inputPayload" doc:id="e8415363-51d4-4a2e-86ee-b45f999b42cf" variableName="inputPayload" />
@@ -25,26 +25,44 @@ http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mul
 		<logger level="INFO" doc:name="Inputpayload Validation" doc:id="61166cfd-328f-4935-b496-799c299a0b04" message="============Inputpayload Validation============" />
 		<logger level="INFO" doc:name="Before Db" doc:id="8029d2c6-2d65-4267-abf3-27097bc8c864" message="-------------------before DB--------------------------" />
 		<snowflake:select doc:name="verify account" doc:id="39a2beeb-52bf-4436-a1d5-2ebfd6df8d40" config-ref="Snowflake_Config" >
-			<snowflake:sql ><![CDATA[SELECT
+			<snowflake:sql ><![CDATA[WITH selected_bank AS (
+    SELECT IFSC_CODE, BRANCH_NAME
+    FROM BANK_IFSC_MASTER
+    WHERE UPPER(TRIM(BANK_NAME)) = UPPER(TRIM(:bankName))
+    QUALIFY ROW_NUMBER() OVER (ORDER BY IFSC_CODE) = 1
+)
+SELECT
     c.ACCOUNTNUMBER,
     c.MONTHLYSALARY,
     c.BALANCE,
-    i.IFSC_CODE,
-    i.BRANCH_NAME
-FROM BANK_IFSC_MASTER i
+    b.IFSC_CODE,
+    b.BRANCH_NAME
+FROM selected_bank b
 LEFT JOIN BANK_CUSTOMER_DATA c
-ON (
-       c.EMAIL = :email
-    OR c.DATEOFBIRTH = :dateOfBirth
-    OR c.AADHAARNUMBER = :aadhaarNumber
-)
-WHERE UPPER(i.BANK_NAME) = UPPER(:bankName);]]></snowflake:sql>
+    ON UPPER(TRIM(c.BANKNAME)) = UPPER(TRIM(:bankName))
+    AND (
+        (
+            NULLIF(REGEXP_REPLACE(COALESCE(c.AADHAARNUMBER, ''), '[^0-9]', ''), '') IS NOT NULL
+            AND REGEXP_REPLACE(COALESCE(c.AADHAARNUMBER, ''), '[^0-9]', '') =
+                REGEXP_REPLACE(COALESCE(:aadhaarNumber, ''), '[^0-9]', '')
+        )
+        OR (
+            NULLIF(TRIM(COALESCE(:email, '')), '') IS NOT NULL
+            AND UPPER(TRIM(c.EMAIL)) = UPPER(TRIM(:email))
+        )
+        OR (
+            NULLIF(REGEXP_REPLACE(COALESCE(:mobileNumber, ''), '[^0-9]', ''), '') IS NOT NULL
+            AND RIGHT(REGEXP_REPLACE(COALESCE(c.MOBILENUMBER, ''), '[^0-9]', ''), 10) =
+                RIGHT(REGEXP_REPLACE(COALESCE(:mobileNumber, ''), '[^0-9]', ''), 10)
+        )
+    )
+QUALIFY ROW_NUMBER() OVER (ORDER BY c.CREATEDDATE, c.ACCOUNTNUMBER) = 1;]]></snowflake:sql>
 			<snowflake:input-parameters ><![CDATA[#[%dw 2.0
 output application/json
 ---
 {
 	"email": vars.inputPayload.email,
-	"dateOfBirth": vars.inputPayload.dateOfBirth,
+	"mobileNumber": vars.inputPayload.mobileNumber,
 	"aadhaarNumber": vars.inputAttributes.aadhaarNumber,
 	"bankName": vars.inputAttributes.bankName
 }]]]></snowflake:input-parameters>
@@ -53,7 +71,12 @@ output application/json
 		<set-variable value="#[%dw 2.0&#10;output application/java&#10;&#10;var salary = vars.monthlySalary default 0&#10;var balance = vars.accountBalance default 0&#10;&#10;---&#10;if (salary &gt; 0)&#10;    salary * 12&#10;else if (balance &gt;= 5000000)&#10;    balance * 0.60&#10;else if (balance &gt;= 1000000)&#10;    balance * 0.40&#10;else&#10;    balance * 0.25]" doc:name="annualIncome" doc:id="2ac5df3a-4de0-4f41-bf3c-3c0744f74844" variableName="annualIncome"/>
 		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;payload[0].ACCOUNTNUMBER default null]" doc:name="accountNumber" doc:id="38f874c1-e67f-4a7c-8423-14f63b2216a6" variableName="accountNumber" />
 		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;payload[0].IFSC_CODE]" doc:name="ifsc" doc:id="3201a079-a906-4ff1-9aa6-8636881bf60b" variableName="ifsc" />
-		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;payload[0].BRANCH_NAME]" doc:name="branchName" doc:id="066dcaf7-f20f-4c8f-a8ea-7fe13d29be1c" variableName="branchName" />
+		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;payload[0].BRANCH_NAME default null]" doc:name="branchName" doc:id="066dcaf7-f20f-4c8f-a8ea-7fe13d29be1c" variableName="branchName" />
+		<choice doc:name="Validate selected bank reference" >
+			<when expression="#[vars.ifsc == null]">
+				<raise-error type="APIKIT:BAD_REQUEST" description="BANK_NOT_FOUND_IN_IFSC_MASTER" />
+			</when>
+		</choice>
 		<set-variable value="#[vars.inputPayload.email as String]" doc:name="email" doc:id="f1ced1f5-c87c-4f79-b502-ee1ea34956be" variableName="email" />
 		<set-variable value="#[vars.inputPayload.mobileNumber as String]" doc:name="mobileNumber" doc:id="27710ba3-3179-47b2-965b-6d93c5ee1025" variableName="mobileNumber"/>
 		<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;vars.mobileNumber ++ "@ybl"]' doc:name="upiid" doc:id="d4029071-3de5-4bde-84aa-1f63bfaaf5c7" variableName="upiid"/>
@@ -67,6 +90,7 @@ payload[0]]]></ee:set-payload>
 		</ee:transform>
 		<choice doc:name="verify the customer detalies sent by user if the customer is new then route the request to the insert flow" doc:id="25d82a4c-dbf3-4133-97e4-5f581662628c" >
 			<when expression="#[vars.accountNumber != null]" >
+				<set-variable variableName="httpStatus" value="#[409]" />
 				<ee:transform doc:name="Account deatiles aready existed with requested input data" doc:id="350b376d-83d3-4593-81cd-0b88dcb0fa64" >
 					<ee:message >
 						<ee:set-payload ><![CDATA[%dw 2.0
@@ -81,7 +105,7 @@ output application/json
     },
     account_data: {
       accountNumber: vars.accountNumber,
-      adharNumber: vars.inputAttributes.adharNumber,
+      aadhaarNumber: vars.inputAttributes.aadhaarNumber,
       bankName: vars.inputAttributes.bankName,
       ifscCode: vars.ifsc,
       branchName: vars.branchName
@@ -94,6 +118,7 @@ output application/json
 				<logger level="INFO" doc:name="The customer account is already existed in DB" doc:id="8418e529-7883-4ec8-9ded-b1a7a87d5fa7" message="----------------------------The customer account is already existed in DB--------------------------" />
 			</when>
 			<otherwise >
+				<set-variable variableName="httpStatus" value="#[201]" />
 				<logger level="INFO" doc:name="Before account creation flow" doc:id="07c35507-acb1-4faf-ba9e-6ecb1f655608" message="============Before account creation flow=========" />
 				<ee:transform doc:name="auto Account Number creation after user send thier basic data" doc:id="e7a7cb14-e11d-4907-b722-0516fee3b9c1" >
 					<ee:message >
