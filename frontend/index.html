@@ -17,8 +17,8 @@
       <div><p class="eyebrow">BANKING OPERATIONS PLATFORM</p><h1>One console. Every banking journey.</h1><p class="sub">A live operations interface for your existing MuleSoft API.</p></div>
       <div class="api-config">
         <label for="base-url">MuleSoft API base URL</label>
-        <div class="url-row"><input id="base-url" type="url" spellcheck="false" placeholder="/api (local proxy)"><button id="save-url" class="secondary" type="button">Save URL</button></div>
-        <small>Requests use the same-origin /api proxy · Set MULESOFT_API_URL in Vercel to connect your deployed MuleSoft API.</small>
+        <div class="url-row"><input id="base-url" type="url" spellcheck="false" placeholder="https://your-mulesoft-host.cloudhub.io/api"><button id="save-url" class="secondary" type="button">Save URL</button></div>
+        <small>Paste your MuleSoft HTTPS API URL and select Save URL. Requests still pass through the secure same-origin /api proxy; the URL must match the Vercel MULESOFT_API_URL setting.</small>
       </div>
     </section>
     <section class="metrics" id="metrics">
