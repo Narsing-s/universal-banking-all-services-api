@@ -9,7 +9,7 @@ http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/em
 http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
 http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mule/snowflake/current/mule-snowflake.xsd">
 	
-	<flow name="post:\accounts:application\json:universal-banking-all-services-sapi-config">
+	<flow name="post:\accounts:application\json:universal-banking-all-services-sapi-config" maxConcurrency="1">
 		<logger level="INFO" doc:name="Start Flow" doc:id="130ba171-4ed5-4474-9de5-16199b8e5ec1" message="----------------------------Start Flow--------------------" />
 		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	aadhaarNumber: attributes.queryParams.aadhaarNumber,&#10;	bankName: attributes.queryParams.bankName&#10;}]" doc:name="inputAttributes" doc:id="2edf4fd7-738c-442a-a479-535ef1abd4b9" variableName="inputAttributes" />
 		<set-variable value="#[%dw 2.0&#10;output application/json&#10;var inp = []&#10;---&#10;inp&lt;&lt;payload reduce ((item, accumulator) -&gt; item)]" doc:name="inputPayload" doc:id="e8415363-51d4-4a2e-86ee-b45f999b42cf" variableName="inputPayload" />
@@ -24,28 +24,47 @@ http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mul
 		</choice>
 		<logger level="INFO" doc:name="Inputpayload Validation" doc:id="61166cfd-328f-4935-b496-799c299a0b04" message="============Inputpayload Validation============" />
 		<logger level="INFO" doc:name="Before Db" doc:id="8029d2c6-2d65-4267-abf3-27097bc8c864" message="-------------------before DB--------------------------" />
-		<snowflake:select doc:name="verify account" doc:id="39a2beeb-52bf-4436-a1d5-2ebfd6df8d40" config-ref="Snowflake_Config" >
-			<snowflake:sql ><![CDATA[SELECT
-    i.IFSC_CODE,
-    i.BRANCH_NAME,
-    (
-        SELECT c.ACCOUNTNUMBER
-        FROM BANK_CUSTOMER_DATA c
-        WHERE TRIM(c.AADHAARNUMBER) = TRIM(:aadhaarNumber)
-          AND UPPER(TRIM(c.BANKNAME)) = UPPER(TRIM(:bankName))
-        ORDER BY c.ACCOUNTNUMBER
-        LIMIT 1
-    ) AS EXISTING_ACCOUNTNUMBER
-FROM BANK_IFSC_MASTER i
-WHERE UPPER(i.BANK_NAME) = UPPER(:bankName);]]></snowflake:sql>
-			<snowflake:input-parameters ><![CDATA[#[%dw 2.0
+		<snowflake:select doc:name="verify account" doc:id="39a2beeb-52bf-4436-a1d5-2ebfd6df8d40" config-ref="Snowflake_Config">
+            <snowflake:sql><![CDATA[WITH selected_bank AS (
+    SELECT IFSC_CODE, BRANCH_NAME
+    FROM BANK_IFSC_MASTER
+    WHERE UPPER(TRIM(BANK_NAME)) = UPPER(TRIM(:bankName))
+    QUALIFY ROW_NUMBER() OVER (ORDER BY IFSC_CODE) = 1
+)
+SELECT
+    c.ACCOUNTNUMBER AS EXISTING_ACCOUNTNUMBER,
+    b.IFSC_CODE,
+    b.BRANCH_NAME
+FROM selected_bank b
+LEFT JOIN BANK_CUSTOMER_DATA c
+    ON UPPER(TRIM(c.BANKNAME)) = UPPER(TRIM(:bankName))
+    AND (
+        (
+            NULLIF(REGEXP_REPLACE(COALESCE(c.AADHAARNUMBER, ''), '[^0-9]', ''), '') IS NOT NULL
+            AND REGEXP_REPLACE(COALESCE(c.AADHAARNUMBER, ''), '[^0-9]', '') =
+                REGEXP_REPLACE(COALESCE(:aadhaarNumber, ''), '[^0-9]', '')
+        )
+        OR (
+            NULLIF(TRIM(COALESCE(:email, '')), '') IS NOT NULL
+            AND UPPER(TRIM(c.EMAIL)) = UPPER(TRIM(:email))
+        )
+        OR (
+            NULLIF(REGEXP_REPLACE(COALESCE(:mobileNumber, ''), '[^0-9]', ''), '') IS NOT NULL
+            AND RIGHT(REGEXP_REPLACE(COALESCE(c.MOBILENUMBER, ''), '[^0-9]', ''), 10) =
+                RIGHT(REGEXP_REPLACE(COALESCE(:mobileNumber, ''), '[^0-9]', ''), 10)
+        )
+    )
+QUALIFY ROW_NUMBER() OVER (ORDER BY c.ACCOUNTNUMBER) = 1;]]></snowflake:sql>
+            <snowflake:input-parameters><![CDATA[#[%dw 2.0
 output application/json
 ---
 {
-	"bankName": vars.inputAttributes.bankName,
-	"aadhaarNumber": vars.inputAttributes.aadhaarNumber
+    "email": vars.inputPayload.email,
+    "mobileNumber": vars.inputPayload.mobileNumber,
+    "aadhaarNumber": vars.inputAttributes.aadhaarNumber,
+    "bankName": vars.inputAttributes.bankName
 }]]]></snowflake:input-parameters>
-		</snowflake:select>
+        </snowflake:select>
 		<logger level="INFO" doc:name="After Database" doc:id="e9700f60-d68e-4f05-9740-eac9d4711026" message="==========After Database===========" />
 		<set-variable value="#[%dw 2.0&#10;output application/java&#10;&#10;var salary = vars.monthlySalary default 0&#10;var balance = vars.accountBalance default 0&#10;&#10;---&#10;if (salary &gt; 0)&#10;    salary * 12&#10;else if (balance &gt;= 5000000)&#10;    balance * 0.60&#10;else if (balance &gt;= 1000000)&#10;    balance * 0.40&#10;else&#10;    balance * 0.25]" doc:name="annualIncome" doc:id="2ac5df3a-4de0-4f41-bf3c-3c0744f74844" variableName="annualIncome"/>
 		<set-variable value="#[payload[0].EXISTING_ACCOUNTNUMBER default null]" doc:name="existingAccountNumberForIdempotency" doc:id="38f874c1-e67f-4a7c-8423-14f63b2216a6" variableName="accountNumber" />
@@ -79,7 +98,7 @@ output application/json
     },
     account_data: {
       accountNumber: vars.accountNumber,
-      adharNumber: vars.inputAttributes.adharNumber,
+      adharNumber: vars.inputAttributes.aadhaarNumber,
       bankName: vars.inputAttributes.bankName,
       ifscCode: vars.ifsc,
       branchName: vars.branchName
