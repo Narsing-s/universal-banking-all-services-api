@@ -25,21 +25,15 @@ http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mul
 		<logger level="INFO" doc:name="Inputpayload Validation" doc:id="61166cfd-328f-4935-b496-799c299a0b04" message="============Inputpayload Validation============" />
 		<logger level="INFO" doc:name="Before Db" doc:id="8029d2c6-2d65-4267-abf3-27097bc8c864" message="-------------------before DB--------------------------" />
 		<snowflake:select doc:name="verify account" doc:id="39a2beeb-52bf-4436-a1d5-2ebfd6df8d40" config-ref="Snowflake_Config" >
-			<snowflake:sql ><![CDATA[WITH selected_bank AS (
-    SELECT IFSC_CODE, BRANCH_NAME
-    FROM BANK_IFSC_MASTER
-    WHERE UPPER(TRIM(BANK_NAME)) = UPPER(TRIM(:bankName))
-    QUALIFY ROW_NUMBER() OVER (ORDER BY IFSC_CODE) = 1
-)
-SELECT
+			<snowflake:sql ><![CDATA[SELECT
     c.ACCOUNTNUMBER,
     c.MONTHLYSALARY,
     c.BALANCE,
-    b.IFSC_CODE,
-    b.BRANCH_NAME
-FROM selected_bank b
+    i.IFSC_CODE,
+    i.BRANCH_NAME
+FROM BANK_IFSC_MASTER i
 LEFT JOIN BANK_CUSTOMER_DATA c
-    ON UPPER(TRIM(c.BANKNAME)) = UPPER(TRIM(:bankName))
+    ON UPPER(TRIM(c.BANKNAME)) = UPPER(TRIM(i.BANK_NAME))
     AND (
         (
             NULLIF(REGEXP_REPLACE(COALESCE(c.AADHAARNUMBER, ''), '[^0-9]', ''), '') IS NOT NULL
@@ -56,7 +50,8 @@ LEFT JOIN BANK_CUSTOMER_DATA c
                 RIGHT(REGEXP_REPLACE(COALESCE(:mobileNumber, ''), '[^0-9]', ''), 10)
         )
     )
-QUALIFY ROW_NUMBER() OVER (ORDER BY c.ACCOUNTNUMBER) = 1;]]></snowflake:sql>
+WHERE UPPER(TRIM(i.BANK_NAME)) = UPPER(TRIM(:bankName))
+QUALIFY ROW_NUMBER() OVER (ORDER BY i.IFSC_CODE, c.ACCOUNTNUMBER) = 1;]]></snowflake:sql>
 			<snowflake:input-parameters ><![CDATA[#[%dw 2.0
 output application/json
 ---
