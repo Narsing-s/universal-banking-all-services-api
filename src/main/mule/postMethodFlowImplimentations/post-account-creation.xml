@@ -74,7 +74,7 @@ output application/json
 		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;payload[0].BRANCH_NAME default null]" doc:name="branchName" doc:id="066dcaf7-f20f-4c8f-a8ea-7fe13d29be1c" variableName="branchName" />
 		<choice doc:name="Validate selected bank reference" >
 			<when expression="#[vars.ifsc == null]">
-				<raise-error type="APIKIT:BAD_REQUEST" description="BANK_NOT_FOUND_IN_IFSC_MASTER" />
+				<raise-error type="HTTP:BAD_REQUEST" description="BANK_NOT_FOUND_IN_IFSC_MASTER" />
 			</when>
 		</choice>
 		<set-variable value="#[vars.inputPayload.email as String]" doc:name="email" doc:id="f1ced1f5-c87c-4f79-b502-ee1ea34956be" variableName="email" />
