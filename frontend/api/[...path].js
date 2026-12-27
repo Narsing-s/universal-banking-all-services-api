@@ -17,7 +17,14 @@ module.exports = async function handler(req, res) {
   let origin;
   try {
     origin = new URL(configuredOrigin);
-    if (origin.protocol !== "https:") throw new Error("HTTPS is required");
+    if (origin.protocol !== "https:" || origin.username || origin.password || !["", "/"].includes(origin.pathname)) throw new Error("HTTPS origin required");
+    const requestedOrigin = req.headers["x-mulesoft-api-url"];
+    if (requestedOrigin) {
+      const candidate = new URL(requestedOrigin);
+      if (candidate.protocol !== "https:" || candidate.username || candidate.password || !["", "/", "/api", "/api/"].includes(candidate.pathname) || candidate.origin !== origin.origin) {
+        return res.status(400).json({ error: "The pasted MuleSoft URL does not match the MULESOFT_API_URL configured in Vercel.", help: "Use the same MuleSoft host configured in Vercel, or update that environment variable and redeploy." });
+      }
+    }
   } catch {
     return res.status(500).json({ error: "MULESOFT_API_URL must be a valid HTTPS base URL." });
   }
