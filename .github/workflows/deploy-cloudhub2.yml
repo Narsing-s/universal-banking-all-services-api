@@ -305,6 +305,33 @@ jobs:
           chmod 600 ~/.m2/settings.xml
           echo "Exchange Maven credentials configured without printing secrets."
 
+      - name: Set Exchange groupId from Anypoint organization UUID
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          pom = Path("pom.xml")
+          content = pom.read_text(encoding="utf-8")
+          org_id = os.environ["ANYPOINT_ORG_ID"].strip()
+          if not re.fullmatch(r"[0-9a-fA-F-]{36}", org_id):
+              raise SystemExit("ANYPOINT_ORG_ID is not a valid UUID; check the GitHub secret.")
+          content, replacements = re.subn(
+              r"(<groupId>)com\\.mycompany(</groupId>)",
+              lambda m: m.group(1) + org_id + m.group(2),
+              content,
+              count=1,
+          )
+          if replacements != 1:
+              raise SystemExit("Could not locate the expected project groupId placeholder in pom.xml.")
+          pom.write_text(content, encoding="utf-8")
+          print("Configured Maven Exchange groupId from the organization UUID.")
+
+          PY
+
       - name: Publish application to Anypoint Exchange
         run: |
           set -euo pipefail
