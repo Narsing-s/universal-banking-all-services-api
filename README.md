@@ -1198,25 +1198,31 @@ Use Postman or another HTTP client:
 
 Use the RAML examples as a starting point, but always follow the current schema and required query parameters in the API specification.
 
-## ❄️ Snowflake data layer
+## ❄️ Snowflake table definitions
 
-Snowflake is the persistence layer used by the Mule flows. The repository now keeps a centralized, domain-organized SQL catalogue under **[`database/snowflake/queries/`](database/snowflake/queries/README.md)**.
+The repository stores **Snowflake table-creation DDL only** under [`database/snowflake/`](database/snowflake/). These scripts use `CREATE TABLE IF NOT EXISTS` and document the columns referenced by the current MuleSoft flows.
 
-| SQL catalogue | Banking domain |
+| DDL script | Snowflake table |
 |---|---|
-| [Accounts & customers](database/snowflake/queries/accounts-customers.sql) | Customer lookup, account creation, profile updates, balance operations |
-| [Loans](database/snowflake/queries/loans.sql) | Loan validation, duplicate checks, creation and retrieval |
-| [Beneficiaries](database/snowflake/queries/beneficiaries.sql) | Beneficiary validation, creation, lookup and deletion |
-| [Cards](database/snowflake/queries/cards.sql) | Card validation, creation and masked retrieval |
-| [Deposits](database/snowflake/queries/deposits.sql) | Fixed and recurring deposits |
-| [Salary](database/snowflake/queries/salary.sql) | Salary credit, status updates and history |
-| [OTP](database/snowflake/queries/otp.sql) | OTP generation and verification |
-| [Transfers & payments](database/snowflake/queries/transfers-payments.sql) | Internal transfers, UPI, IMPS, NEFT, RTGS and transaction history |
+| [create-account-table.sql](database/snowflake/create-account-table.sql) | `BANK_CUSTOMER_DATA` |
+| [create-ifsc-master-table.sql](database/snowflake/create-ifsc-master-table.sql) | `BANK_IFSC_MASTER` |
+| [create-beneficiary-table.sql](database/snowflake/create-beneficiary-table.sql) | `BENEFICIARY_DETAILS` |
+| [create-card-table.sql](database/snowflake/create-card-table.sql) | `CARDS` |
+| [create-loan-table.sql](database/snowflake/create-loan-table.sql) | `LOAN` |
+| [create-fixed-deposit-table.sql](database/snowflake/create-fixed-deposit-table.sql) | `FIXED_DEPOSIT_DETAILS` |
+| [create-recurring-deposit-table.sql](database/snowflake/create-recurring-deposit-table.sql) | `RECURRING_DEPOSIT_DETAILS` |
+| [create-salary-table.sql](database/snowflake/create-salary-table.sql) | `SALARY_DETAILS` |
+| [create-money-transfer-table.sql](database/snowflake/create-money-transfer-table.sql) | `MONEY_TRANSFER` |
+| [create-money-transfer-details-table.sql](database/snowflake/create-money-transfer-details-table.sql) | `MONEY_TRANSFER_DETAILS` |
+| [create-otp-table.sql](database/snowflake/create-otp-table.sql) | `OTP_DETAILS` |
 
-The existing [loan table DDL](database/snowflake/create-loan-table.sql) is retained. Table names referenced by the current flows include `BANK_CUSTOMER_DATA`, `BANK_IFSC_MASTER`, `CARDS`, `OTP_DETAILS`, `MONEY_TRANSFER_DETAILS`, `MONEY_TRANSFER`, `BENEFICIARY_DETAILS`, `LOAN`, `FIXED_DEPOSIT_DETAILS`, `RECURRING_DEPOSIT_DETAILS` and `SALARY_DETAILS`.
+**Important schema notes**
 
-**Important implementation note:** the SQL catalogue is a centralized documentation/review copy of statements currently embedded in Mule XML. The XML flow definitions remain the runtime source of truth; changing a catalogue file alone does not change application behavior. Update both the Mule flow and its matching catalogue entry together. Named parameters must continue to match the corresponding Snowflake input-parameter map. See the [SQL catalogue guide](database/snowflake/queries/README.md) before running or modifying statements.
-
+- Cash deposits, withdrawals and transaction history are currently represented through the `TRANSACTIONS` array and balance fields in `BANK_CUSTOMER_DATA`; the inspected flows do not insert those operations into a separate deposit/transaction table.
+- Run these scripts in a development Snowflake schema and validate column types/defaults against your actual account before production use. `CREATE TABLE IF NOT EXISTS` does not alter an existing table.
+- The IFSC master table requires authoritative reference data to be loaded separately.
+- Card CVV and OTP values are sensitive. These demonstration schemas must not be treated as production-grade PCI or authentication storage. Use compliant tokenization/secure verification patterns before real customer use.
+- The Mule XML files remain the runtime source of truth. These DDL files define database objects; they do not change or deploy Mule flow behavior.
 
 ## 🔐 Security and responsible use
 
