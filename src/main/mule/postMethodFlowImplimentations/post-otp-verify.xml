@@ -187,7 +187,9 @@ WHERE OTP = :OTP
 							<route>
 								<logger level="INFO" doc:name="Before otp send to whatsapp to respective user" doc:id="d14c2f93-e34f-41cd-9bb1-68ec77fff815" message="=========Before otp send to whatsapp to respective user========" />
 								<try doc:name="Try" doc:id="e6642115-198d-426f-aa02-b4ee3f7eb217" >
-									<http:request method="POST" doc:name="Request send to whatsapp assistant" doc:id="59213293-457d-483f-8c11-18f872137476" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" sendCorrelationId="ALWAYS">
+									<choice doc:name="UltraMsg optional">
+									  <when expression="#[!isEmpty(p('ultramsg.token'))]">
+									    <http:request method="POST" doc:name="Request send to whatsapp assistant" doc:id="59213293-457d-483f-8c11-18f872137476" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" sendCorrelationId="ALWAYS">
 									<http:body><![CDATA[#[%dw 2.0
 output application/x-www-form-urlencoded
 ---
@@ -216,6 +218,11 @@ output application/x-www-form-urlencoded
 	token : "s4gyjlv0audzesjd"
 }]]]></http:query-params>
 								</http:request>
+									  </when>
+									  <otherwise>
+									    <logger level="INFO" doc:name="UltraMsg optional skipped" message="UltraMsg notification skipped because ultramsg.token is not configured." />
+									  </otherwise>
+									</choice>
 									<set-variable value="SENT" doc:name="whatsappStatus" doc:id="908907e6-e24c-40ec-ac9a-b9b4264ae283" variableName="whatsappStatus"/>
 									<set-variable value="null" doc:name="whatsappError" doc:id="25c2e562-59e7-4b0b-90ae-d91aaf1830bc" variableName="whatsappError" />
 									<error-handler >
