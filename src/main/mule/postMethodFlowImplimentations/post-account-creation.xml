@@ -56,7 +56,7 @@ LEFT JOIN BANK_CUSTOMER_DATA c
                 RIGHT(REGEXP_REPLACE(COALESCE(:mobileNumber, ''), '[^0-9]', ''), 10)
         )
     )
-QUALIFY ROW_NUMBER() OVER (ORDER BY c.CREATEDDATE, c.ACCOUNTNUMBER) = 1;]]></snowflake:sql>
+QUALIFY ROW_NUMBER() OVER (ORDER BY c.ACCOUNTNUMBER) = 1;]]></snowflake:sql>
 			<snowflake:input-parameters ><![CDATA[#[%dw 2.0
 output application/json
 ---
