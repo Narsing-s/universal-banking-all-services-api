@@ -148,6 +148,7 @@ output application/json
 									</ee:message>
 								</ee:transform>
 								<logger level="WARN" doc:name="Duplicate loan detected" doc:id="c965e528-901f-4eb5-b927-5ebc16f883de" message="Duplicate loan found for #[vars.accountNumber]"/>
+							</when>
 							<otherwise >
 								<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;vars.loanType match {&#10;    case "PERSONAL" -&gt; 12.5&#10;    case "HOME" -&gt; 8.5&#10;    case "VEHICLE" -&gt; 9.25&#10;    case "EDUCATION" -&gt; 7.5&#10;    case "GOLD" -&gt; 10.0&#10;    case "BUSINESS" -&gt; 13.5&#10;    else -&gt; 0&#10;}]' doc:name="interestRate" doc:id="c7b9e8cc-be00-49a5-bdf0-a21782b93f3f" variableName="interestRate" />
 								<set-variable value="#[(vars.interestRate/100)/12]" doc:name="monthlyRate" doc:id="d8c459d2-6356-4fbc-907d-db90be4d7da6" variableName="monthlyRate" />
