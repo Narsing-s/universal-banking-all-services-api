@@ -485,14 +485,14 @@ types:
 /accounts:
 
   post:
-    description: Create a bank account. Reuse the same Idempotency-Key only when retrying the same request; use a new key for a new account.
+    description: Create a bank account. Repeated submissions for the same Aadhaar number, bank, mobile number and email are detected using existing customer columns.
     headers:
       Idempotency-Key:
         type: string
         required: false
         minLength: 8
         maxLength: 128
-        description: Optional for legacy/API-console clients. Send the same key when retrying an unchanged request; send a new key for a new application.
+        description: Optional compatibility header. Duplicate application detection uses existing customer details in the database.
     queryParameters:
       aadhaarNumber:
         type: string
