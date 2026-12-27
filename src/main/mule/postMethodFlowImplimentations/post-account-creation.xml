@@ -70,7 +70,7 @@ output application/json
 		<logger level="INFO" doc:name="After Database" doc:id="e9700f60-d68e-4f05-9740-eac9d4711026" message="==========After Database===========" />
 		<set-variable value="#[%dw 2.0&#10;output application/java&#10;&#10;var salary = vars.monthlySalary default 0&#10;var balance = vars.accountBalance default 0&#10;&#10;---&#10;if (salary &gt; 0)&#10;    salary * 12&#10;else if (balance &gt;= 5000000)&#10;    balance * 0.60&#10;else if (balance &gt;= 1000000)&#10;    balance * 0.40&#10;else&#10;    balance * 0.25]" doc:name="annualIncome" doc:id="2ac5df3a-4de0-4f41-bf3c-3c0744f74844" variableName="annualIncome"/>
 		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;payload[0].ACCOUNTNUMBER default null]" doc:name="accountNumber" doc:id="38f874c1-e67f-4a7c-8423-14f63b2216a6" variableName="accountNumber" />
-		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;payload[0].IFSC_CODE]" doc:name="ifsc" doc:id="3201a079-a906-4ff1-9aa6-8636881bf60b" variableName="ifsc" />
+		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;payload[0].IFSC_CODE default null]" doc:name="ifsc" doc:id="3201a079-a906-4ff1-9aa6-8636881bf60b" variableName="ifsc" />
 		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;payload[0].BRANCH_NAME default null]" doc:name="branchName" doc:id="066dcaf7-f20f-4c8f-a8ea-7fe13d29be1c" variableName="branchName" />
 		<choice doc:name="Validate selected bank reference" >
 			<when expression="#[vars.ifsc == null]">
