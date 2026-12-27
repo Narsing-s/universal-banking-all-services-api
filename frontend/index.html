@@ -2,49 +2,32 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#071a2e">
-  <meta name="description" content="Universal Bank digital banking services">
-  <title>Universal Bank | Digital Banking</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <meta name="theme-color" content="#10233f">
+  <title>Universal Banking | Operations Console</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <div class="app-shell">
-    <aside class="sidebar">
-      <a class="brand" href="#" aria-label="Universal Bank home"><span class="brand-symbol">U</span><span><strong>universal</strong><small>PRIVATE BANKING</small></span></a>
-      <div class="nav-caption">YOUR BANK</div>
-      <nav class="tabs" id="tabs" aria-label="Banking services"></nav>
-      <div class="sidebar-bottom">
-        <div class="secure-note"><span class="secure-icon">⌑</span><div><strong>Secure connection</strong><small>Protected API gateway</small></div></div>
-        <div class="sidebar-version">UNIVERSAL BANKING · DIGITAL</div>
-      </div>
-    </aside>
-    <main class="main-panel">
-      <header class="topbar">
-        <div class="mobile-brand"><span class="brand-symbol">U</span><strong>universal</strong></div>
-        <div class="breadcrumb">PERSONAL BANKING <span>/</span> <b id="crumb-current">OVERVIEW</b></div>
-        <div class="top-actions"><div class="connection"><span class="pulse"></span><span id="connection-label">Checking service</span></div><div class="avatar" aria-label="Customer profile">UB</div></div>
-      </header>
-      <div class="page-content">
-        <section class="welcome">
-          <div><p class="eyebrow" id="section-eyebrow">YOUR FINANCIAL HOME</p><h1 id="section-title">Banking, made personal.</h1><p class="sub" id="section-description">A clearer view of your banking services, all in one place.</p></div>
-          <button id="health-check" class="health-button"><span>↻</span> Check service</button>
-        </section>
-        <section class="metrics" id="metrics" aria-label="Service overview">
-          <article class="metric-card metric-feature"><div class="metric-label">SERVICE STATUS</div><div class="metric-value" id="metric-status">Checking</div><div class="metric-foot"><span class="metric-dot"></span> Live connection check</div><div class="metric-watermark">U</div></article>
-          <article class="metric-card"><div class="metric-label">BANKING SERVICES</div><div class="metric-value">11</div><div class="metric-foot">Accounts, payments &amp; more</div><span class="metric-icon">▦</span></article>
-          <article class="metric-card"><div class="metric-label">API CONTRACT</div><div class="metric-value">RAML 1.0</div><div class="metric-foot">Existing service resources</div><span class="metric-icon">◇</span></article>
-        </section>
-        <section class="workspace">
-          <div class="workspace-heading"><div><p class="eyebrow">BANKING WORKSPACE</p><h2 id="workspace-title">Your services</h2></div><span class="workspace-note">Choose a service to get started</span></div>
-          <div id="operation-grid" class="operation-grid"></div>
-        </section>
-        <footer><span>© Universal Banking · Digital services</span><span>Use synthetic test data. Payment flows are application demonstrations, not live payment-network connectivity.</span></footer>
-      </div>
-    </main>
-  </div>
+  <header class="topbar">
+    <div class="brand-mark">UB</div>
+    <div class="brand-copy"><strong>Universal Banking</strong><span>All Services Operations Console</span></div>
+    <div class="connection"><span class="pulse"></span><span id="connection-label">API not checked</span></div>
+  </header>
+  <main class="shell">
+    <section class="welcome">
+      <div><p class="eyebrow">BANKING OPERATIONS PLATFORM</p><h1>One console. Every banking journey.</h1><p class="sub">A live operations interface for your existing MuleSoft API.</p></div>
+    </section>
+    <section class="metrics" id="metrics">
+      <article><span>API status</span><strong id="metric-status">Unknown</strong><small>GET /health</small></article>
+      <article><span>Available modules</span><strong>11</strong><small>Separate operation tabs</small></article>
+      <article><span>API contract</span><strong>RAML 1.0</strong><small>Existing MuleSoft resources</small></article>
+    </section>
+    <nav class="tabs" id="tabs" aria-label="Banking modules"></nav>
+    <section class="workspace">
+      <div class="section-heading"><div><p class="eyebrow" id="section-eyebrow">OVERVIEW</p><h2 id="section-title">Dashboard</h2><p id="section-description">Check API connectivity and choose a banking operation.</p></div><button id="health-check" class="primary">Check API health</button></div>
+      <div id="operation-grid" class="operation-grid"></div>
+    </section>
+    <footer><span>Universal Banking · Mule Runtime 4.9</span><span>Use synthetic test data. This console does not connect to live payment networks.</span></footer>
+  </main>
   <script src="./banking-ui.js"></script>
 </body>
 </html>
