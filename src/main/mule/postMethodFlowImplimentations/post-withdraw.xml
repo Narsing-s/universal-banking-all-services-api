@@ -160,31 +160,38 @@ var record = vars.db[0] default {}
 											</route>
 											<route >
 												<logger level="INFO" doc:name="Before AWS SNS connector" doc:id="648bf596-4beb-4b80-82b6-4aa64ff41684" message="=============Before AWS SNS connector==========" />
-												<sns:publish doc:name="publish messages into the sns services and send mesg to the respective users" doc:id="7839f236-cea4-4a33-a2b9-576134439681" config-ref="Amazon_SNS_configuration" phoneNumber='#["+91" ++ (vars.mobileNumber as String)]'>
-													<sns:message ><![CDATA[#[%dw 2.0
-output application/java
-
-var record = vars.db[0] default {}
-
----
-"🏦 " ++ (record.BANKNAME default "Real Bank") ++ "\n\n" ++
-"💸 WITHDRAWAL SUCCESSFUL\n\n" ++
-"Dear " ++ (record.FULLNAME default "Customer") ++ ",\n\n" ++
-"Your withdrawal transaction has been completed successfully.\n\n" ++
-"Transaction Details\n" ++
-"------------------------------\n" ++
-"Account Number : " ++ ((record.ACCOUNTNUMBER default vars.accountNumber) as String) ++ "\n" ++
-"Transaction ID : " ++ (vars.transactionId as String) ++ "\n" ++
-"Amount Debited : ₹" ++ ((vars.amount default 0) as String) ++ "\n" ++
-"Available Balance : ₹" ++ ((record.BALANCE default 0) as String) ++ "\n" ++
-"Date & Time : " ++ ((now()) as String {format:"dd-MMM-yyyy hh:mm a"}) ++ "\n" ++
-"Status : SUCCESS\n\n" ++
-"If you did not authorize this transaction, please contact our customer care immediately.\n\n" ++
-"Security Tip: Never share your OTP, ATM PIN or CVV with anyone.\n\n" ++
-"Regards,\n" ++
-"Customer Relationship Team\n" ++
-(record.BANKNAME default "Real Bank")]]]></sns:message>
-												</sns:publish>
+												<choice doc:name="AWS SNS notification enabled only when configured">
+													<when expression="#[p('aws.accessKeyId') != 'DISABLED' and p('aws.secretAccessKey') != 'DISABLED']">
+														<sns:publish doc:name="publish messages into the sns services and send mesg to the respective users" doc:id="7839f236-cea4-4a33-a2b9-576134439681" config-ref="Amazon_SNS_configuration" phoneNumber='#["+91" ++ (vars.mobileNumber as String)]'>
+														<sns:message ><![CDATA[#[%dw 2.0
+														output application/java
+														
+														var record = vars.db[0] default {}
+														
+														---
+														"🏦 " ++ (record.BANKNAME default "Real Bank") ++ "\n\n" ++
+														"💸 WITHDRAWAL SUCCESSFUL\n\n" ++
+														"Dear " ++ (record.FULLNAME default "Customer") ++ ",\n\n" ++
+														"Your withdrawal transaction has been completed successfully.\n\n" ++
+														"Transaction Details\n" ++
+														"------------------------------\n" ++
+														"Account Number : " ++ ((record.ACCOUNTNUMBER default vars.accountNumber) as String) ++ "\n" ++
+														"Transaction ID : " ++ (vars.transactionId as String) ++ "\n" ++
+														"Amount Debited : ₹" ++ ((vars.amount default 0) as String) ++ "\n" ++
+														"Available Balance : ₹" ++ ((record.BALANCE default 0) as String) ++ "\n" ++
+														"Date & Time : " ++ ((now()) as String {format:"dd-MMM-yyyy hh:mm a"}) ++ "\n" ++
+														"Status : SUCCESS\n\n" ++
+														"If you did not authorize this transaction, please contact our customer care immediately.\n\n" ++
+														"Security Tip: Never share your OTP, ATM PIN or CVV with anyone.\n\n" ++
+														"Regards,\n" ++
+														"Customer Relationship Team\n" ++
+														(record.BANKNAME default "Real Bank")]]]></sns:message>
+														</sns:publish>
+													</when>
+													<otherwise>
+														<logger level="INFO" doc:name="AWS SNS skipped" message="AWS SNS notification skipped because AWS credentials are not configured." />
+													</otherwise>
+												</choice>
 												<logger level="INFO" doc:name="SNS Response" doc:id="6731a96c-d14c-4eba-9b7b-30dd8f37fa17" message="#[payload]" />
 											</route>
 											<route >
