@@ -1,20 +1,66 @@
 # 🏦 Universal Banking — All Services API
 
 <p align="center">
-  <strong>A unified banking experience. One API. Connected financial services.</strong>
+  <strong>ONE ENTRY POINT. MANY BANKING JOURNEYS.</strong>
   <br/>
-  <em>Designed to bring everyday banking journeys together through MuleSoft API-led connectivity and Snowflake-backed data services.</em>
+  <em>An integration-first banking service layer built with MuleSoft, RAML, DataWeave and Snowflake.</em>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Mule_Runtime-4.9.0-00A1DF?style=for-the-badge&logo=mulesoft&logoColor=white" alt="Mule Runtime 4.9.0"/>
-  <img src="https://img.shields.io/badge/Java-17-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white" alt="Java 17"/>
-  <img src="https://img.shields.io/badge/Snowflake-Data_Layer-29B5E8?style=for-the-badge&logo=snowflake&logoColor=white" alt="Snowflake"/>
-  <img src="https://img.shields.io/badge/API-RAML_1.0-5C2D91?style=for-the-badge" alt="RAML 1.0"/>
-  <img src="https://img.shields.io/badge/Build-Maven-C71A36?style=for-the-badge&logo=apachemaven&logoColor=white" alt="Maven"/>
+  <a href="https://github.com/Narsing-s/universal-banking-all-services-api"><img src="https://img.shields.io/badge/PROJECT-UNIVERSAL_BANKING-102A43?style=for-the-badge" alt="Universal Banking project"/></a>
+  <img src="https://img.shields.io/badge/MULE_RUNTIME-4.9.0-00A1DF?style=for-the-badge&logo=mulesoft&logoColor=white" alt="Mule Runtime 4.9.0"/>
+  <img src="https://img.shields.io/badge/API_CONTRACT-RAML_1.0-5C2D91?style=for-the-badge" alt="RAML 1.0"/>
+  <img src="https://img.shields.io/badge/DATAWEAVE-2.0-00A1DF?style=for-the-badge" alt="DataWeave 2.0"/>
+  <img src="https://img.shields.io/badge/DATA_LAYER-SNOWFLAKE-29B5E8?style=for-the-badge&logo=snowflake&logoColor=white" alt="Snowflake"/>
+  <img src="https://img.shields.io/badge/LICENSE-Apache--2.0-brightgreen?style=for-the-badge" alt="Apache License 2.0"/>
+</p>
+
+<p align="center">
+  <a href="#-project-vision--what-this-project-is-about">Vision</a> ·
+  <a href="#-what-has-been-built">Capabilities</a> ·
+  <a href="#-architecture-at-a-glance">Architecture</a> ·
+  <a href="#-api-resource-catalogue">API catalogue</a> ·
+  <a href="#-run-the-project-locally">Run locally</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
 ---
+
+> **The idea:** give clients one consistent API surface while MuleSoft coordinates the individual banking workflows, data operations and configured customer-notification integrations.
+
+## 🧭 The project at a glance
+
+| Layer | Responsibility | Project technology |
+|---|---|---|
+| Contract | Define resources, methods, payloads and responses | RAML 1.0 |
+| Orchestration | Route requests and coordinate business flows | Mule Runtime 4.9.0 + APIkit |
+| Transformation | Validate, calculate and map data | DataWeave 2.0 |
+| Persistence | Read and write application banking records | Snowflake |
+| Connectivity | HTTP, email and configured messaging integrations | Mule connectors |
+| Delivery | Resolve dependencies and package the Mule application | Maven + Mule Maven Plugin |
+
+**Explore by journey:** customer onboarding → accounts → beneficiaries → transfers → cards → loans → deposits → salary → OTP → customer assistance.
+
+<details>
+<summary><strong>📚 Navigate the documentation</strong></summary>
+
+- [Project vision](#-project-vision--what-this-project-is-about)
+- [Capabilities and service journeys](#-what-has-been-built)
+- [Flow-by-flow implementation walkthrough](#-complete-mulesoft-flow-by-flow-walkthrough)
+- [Architecture and request lifecycle](#-architecture-at-a-glance)
+- [Technology stack](#-technology-stack)
+- [API resource catalogue](#-api-resource-catalogue)
+- [Repository layout](#-repository-layout)
+- [Local setup and build](#-run-the-project-locally)
+- [API testing](#-api-testing-workflow)
+- [Snowflake data layer](#-snowflake-data-layer)
+- [Security and responsible use](#-security-and-responsible-use)
+- [Troubleshooting](#-troubleshooting)
+- [Future milestones](#-potential-next-milestones)
+- [Contribution guide](CONTRIBUTING.md)
+- [License](LICENSE)
+
+</details>
 
 ## 🌟 Project vision — What this project is about
 
