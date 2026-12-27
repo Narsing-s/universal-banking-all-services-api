@@ -37,7 +37,7 @@ module.exports = async function handler(req, res) {
     const upstreamUrl = new URL(incoming.pathname + incoming.search, origin);
 
     const headers = {};
-    for (const name of ["accept", "content-type", "authorization", "x-api-key", "x-correlation-id"]) {
+    for (const name of ["accept", "content-type", "authorization", "x-api-key", "x-correlation-id", "idempotency-key"]) {
       const value = req.headers[name];
       if (value) headers[name] = value;
     }
