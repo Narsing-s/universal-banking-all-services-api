@@ -4,7 +4,7 @@
   "private": true,
   "description": "No-dependency web console for the Universal Banking MuleSoft API",
   "scripts": {
-    "start": "node server.js"
+    "start": "node local-server.cjs"
   },
   "engines": {
     "node": ">=18"
