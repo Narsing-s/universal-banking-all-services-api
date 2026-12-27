@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#10233f">
+  <title>Universal Banking | Operations Console</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-mark">UB</div>
+    <div class="brand-copy"><strong>Universal Banking</strong><span>All Services Operations Console</span></div>
+    <div class="connection"><span class="pulse"></span><span id="connection-label">API not checked</span></div>
+  </header>
+  <main class="shell">
+    <section class="welcome">
+      <div><p class="eyebrow">BANKING OPERATIONS PLATFORM</p><h1>One console. Every banking journey.</h1><p class="sub">A live operations interface for your existing MuleSoft API.</p></div>
+      <div class="api-config">
+        <label for="base-url">MuleSoft API base URL</label>
+        <div class="url-row"><input id="base-url" type="url" spellcheck="false" placeholder="/api (local proxy)"><button id="save-url" class="secondary">Save URL</button></div>
+        <small>Default: /api via the included local proxy · Use your deployed API URL when CORS is enabled.</small>
+      </div>
+    </section>
+    <section class="metrics" id="metrics">
+      <article><span>API status</span><strong id="metric-status">Unknown</strong><small>GET /health</small></article>
+      <article><span>Available modules</span><strong>11</strong><small>Separate operation tabs</small></article>
+      <article><span>API contract</span><strong>RAML 1.0</strong><small>Existing MuleSoft resources</small></article>
+    </section>
+    <nav class="tabs" id="tabs" aria-label="Banking modules"></nav>
+    <section class="workspace">
+      <div class="section-heading"><div><p class="eyebrow" id="section-eyebrow">OVERVIEW</p><h2 id="section-title">Dashboard</h2><p id="section-description">Check API connectivity and choose a banking operation.</p></div><button id="health-check" class="primary">Check API health</button></div>
+      <div id="operation-grid" class="operation-grid"></div>
+    </section>
+    <footer><span>Universal Banking · Mule Runtime 4.9</span><span>Use synthetic test data. This console does not connect to live payment networks.</span></footer>
+  </main>
+  <script src="./app.js"></script>
+</body>
+</html>
