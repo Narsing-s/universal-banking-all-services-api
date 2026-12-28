@@ -32,7 +32,7 @@ output application/json
 			<otherwise>
 				<logger level="INFO" doc:name="Valid amount" doc:id="633d22b7-a5d3-4aa9-9afa-18e5949a53ad" message="=========Valid amount============="/>
 				<set-variable value="#[payload.upiId]" doc:name="upiId" doc:id="c3b5fa81-8229-45f8-9b5c-90fb08e1bc3e" variableName="upiId" />
-				<set-variable value="#[payload.remarks as String]" doc:name="remarks" doc:id="2a4765e5-201c-4776-a9a7-a6b89db6a143" variableName="remarks" />
+				<set-variable value="#[(payload.remarks default '') as String]" doc:name="remarks" doc:id="2a4765e5-201c-4776-a9a7-a6b89db6a143" variableName="remarks" />
 				<set-variable value="#['TXN' ++ (now() as String {format:'yyyyMMddHHmmssSSS'})]" doc:name="transactionId" doc:id="fbecf914-350c-4f27-b22c-cc8e2e65ac9d" variableName="transactionId" />
 				<snowflake:select doc:name="retrive balance of customer by accountNumber" doc:id="155b4966-be2f-449f-be79-e3418e3ffd51" config-ref="Snowflake_Config">
 			<snowflake:sql><![CDATA[SELECT ACCOUNTNUMBER,
