@@ -22,7 +22,7 @@ rows and all unrelated banking flows are left unchanged.
 1. Open a Snowflake worksheet using the same database and schema that contain
    `BANK_CUSTOMER_DATA`.
 2. Run [create-account-identity-locks.sql](./create-account-identity-locks.sql).
-3. Grant the role used by Mule's `Snowflake_Config` SELECT and INSERT privileges
+3. Grant the role used by Mule's `Snowflake_Config` INSERT privilege
    on `BANK_ACCOUNT_CREATION_LOCKS`. The commented GRANT statement in the SQL
    file is a template; replace the role placeholder with the actual runtime role.
 4. Confirm the table exists and has its primary key before deploying the Mule app.
