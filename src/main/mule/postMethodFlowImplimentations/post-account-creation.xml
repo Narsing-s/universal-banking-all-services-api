@@ -15,7 +15,7 @@ http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mul
 		<set-variable value="#[%dw 2.0&#10;output application/json&#10;var inp = []&#10;---&#10;inp&lt;&lt;payload reduce ((item, accumulator) -&gt; item)]" doc:name="inputPayload" doc:id="e8415363-51d4-4a2e-86ee-b45f999b42cf" variableName="inputPayload" />
 		<logger level="INFO" doc:name="Before Choice" doc:id="6ea55689-e864-4ee1-bb8c-45668688b42c" message="------------------Before Choice---------------" />
 		<choice doc:name="Choice" doc:id="97f2d16c-da1a-403e-be31-44b99b529878" >
-			<when expression="#[vars.inputPayload.address == null or vars.inputPayload.mobileNumber == null or vars.inputPayload.FullName == null or vars.inputPayload.dateOfBirth == null or vars.inputPayload.email == null]" >
+			<when expression="#[vars.inputPayload.address == null or vars.inputPayload.mobileNumber == null or trim((vars.inputPayload.mobileNumber default "") as String) == "" or vars.inputPayload.FullName == null or vars.inputPayload.dateOfBirth == null or vars.inputPayload.email == null or trim((vars.inputPayload.email default "") as String) == "" or vars.inputAttributes.bankName == null or trim((vars.inputAttributes.bankName default "") as String) == ""]" >
 				<raise-error doc:name="Raise error" doc:id="5e4fdc6d-476f-40ed-8715-457d216e49ba" type='"HTTP:INVALID_REQUEST" ' description='"REQUIRED_KEY_FIELDS_MISSING" ' />
 			</when>
 			<otherwise >
