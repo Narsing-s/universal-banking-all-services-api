@@ -1,54 +1,16 @@
 # Account creation duplicate protection
 
-## What changed
+The account-creation flow checks the existing `BANK_CUSTOMER_DATA` table before inserting a new customer. It does not require a new Snowflake table or a database migration.
 
-The `POST /api/accounts` flow now reserves normalized customer identifiers in
-`BANK_ACCOUNT_CREATION_LOCKS` before inserting the customer row. The registry is
-a Snowflake **hybrid table** with an enforced primary key. Aadhaar, email, and
-mobile identifiers are SHA-256 hashed in SQL; the registry does not store their
-raw values.
+The check normalizes bank name, Aadhaar digits, email casing/whitespace, and the last 10 mobile digits. It is independent of the IFSC master lookup, so a missing bank-master row cannot accidentally bypass the duplicate check. A match returns HTTP 409; a new identity proceeds through the existing insert flow.
 
-The reservation insert and the existing `BANK_CUSTOMER_DATA` insert run in one
-Snowflake transaction. This makes the uniqueness check effective across all
-CloudHub replicas; Mule's per-replica `maxConcurrency` setting is not relied on
-for cross-replica coordination.
+## Important concurrency limitation
 
-A conflict returns HTTP 409. If the registry or database cannot be reached, the
-flow fails closed with HTTP 503 and does not create an account. Existing customer
-rows and all unrelated banking flows are left unchanged.
-
-## One-time Snowflake setup (required before deploying this change)
-
-1. Open a Snowflake worksheet using the same database and schema that contain
-   `BANK_CUSTOMER_DATA`.
-2. Run [create-account-identity-locks.sql](./create-account-identity-locks.sql).
-3. Grant the role used by Mule's `Snowflake_Config` INSERT privilege
-   on `BANK_ACCOUNT_CREATION_LOCKS`. The commented GRANT statement in the SQL
-   file is a template; replace the role placeholder with the actual runtime role.
-4. Confirm the table exists and has its primary key before deploying the Mule app.
-
-Hybrid tables are not supported in Snowflake trial accounts and require a running
-warehouse for table creation. Confirm the Snowflake account supports hybrid
-tables before running the migration. See the
-[Snowflake hybrid-table documentation](https://docs.snowflake.com/en/user-guide/tables-hybrid)
-and [limitations](https://docs.snowflake.com/en/user-guide/tables-hybrid-limitations).
+The Mule flow uses `maxConcurrency="1"`, which serializes requests only inside one Mule runtime replica. Because this deployment has four CloudHub replicas, a read-before-insert check cannot guarantee protection against two simultaneous requests routed to different replicas. A strict cross-replica guarantee requires an atomic uniqueness constraint on existing data, a shared distributed lock/idempotency store, or another shared coordination service. This implementation deliberately does not create tables or claim that per-replica serialization is a distributed lock.
 
 ## Verification
 
-After the migration and deployment:
-
-1. Submit a valid new account request once. Expect one successful account.
-2. Submit the same customer again with the same bank. Expect HTTP 409.
-3. Send two identical account requests concurrently (ideally repeatedly) while
-   all four CloudHub replicas are running. Expect exactly one account insert;
-   all competing requests should receive HTTP 409.
-4. Repeat with only the email matching, then only the mobile matching, then
-   Aadhaar matching. Each must be rejected as a duplicate.
-5. Force a database/registry error in a non-production environment. Expect HTTP
-   503 and no customer row. The transaction must roll back both the identity
-   reservation and customer insert.
-
-The registry intentionally retains identity claims for successful accounts.
-Do not delete registry rows as routine cleanup. If an account creation fails,
-first verify that no matching row exists in `BANK_CUSTOMER_DATA` before an
-administrator removes the corresponding hashed identity claim.
+1. Submit an existing customer's Aadhaar, email, or mobile number for the same bank. Expect HTTP 409.
+2. Submit a new customer's details. Expect one account to be created.
+3. Repeat the same request after success. Expect HTTP 409.
+4. Test simultaneous requests across all four replicas. Treat this as a concurrency limitation test; sequential checks alone do not prove global atomicity.
