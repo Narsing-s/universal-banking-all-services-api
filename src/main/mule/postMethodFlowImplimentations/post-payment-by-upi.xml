@@ -216,7 +216,7 @@ output application/json
 												<logger level="INFO" doc:name="No duplicate transaction entiries not found " doc:id="0a3c3079-2e4f-4580-9496-5be502d35397" message="===========No duplicate transaction entiries not found ==========" />
 																<try doc:name="Try" doc:id="7331728a-758d-4dbc-8f29-237f5dd76abd" transactionalAction="ALWAYS_BEGIN">
 																					<logger level="INFO" doc:name="Debit" doc:id="42b16575-cb9f-465b-aaba-e1d12bc77583" message="===========Debit========" />
-																					<snowflake:update doc:name="Update debited amount in database" doc:id="dd270d0b-7e6c-4d2c-911c-d8c6e695918a" config-ref="Snowflake_Config" transactionalAction="ALWAYS_JOIN">
+																					<snowflake:update doc:name="Update debited amount in database" doc:id="dd270d0b-7e6c-4d2c-911c-d8c6e695918a" config-ref="Snowflake_Config" transactionalAction="ALWAYS_JOIN" target="debitResult">
 									<snowflake:sql><![CDATA[UPDATE BANK_CUSTOMER_DATA
 SET BALANCE=BALANCE-:AMOUNT
 WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
@@ -225,8 +225,14 @@ WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
 	ACCOUNTNUMBER: vars.fromAccount
 }]]]></snowflake:input-parameters>
 								</snowflake:update>
+                                <logger level="INFO" doc:name="UPI debit affected rows" message="#['UPI debit affected rows: ' ++ ((vars.debitResult.affectedRows default 0) as String)]"/>
+                                <choice doc:name="Validate UPI debit update">
+                                    <when expression="#[(vars.debitResult.affectedRows default 0) as Number != 1]">
+                                        <raise-error type="MULE:EXPRESSION" description="UPI debit did not update exactly one account row."/>
+                                    </when>
+                                </choice>
 																					<logger level="INFO" doc:name="Credit " doc:id="6aa06464-09a5-464c-82ac-75b578a76f16" message="============Credit ===============" />
-																					<snowflake:update doc:name="Update credited amount in database" doc:id="4fc9adf2-997a-42c3-be8f-5bfca67af7c1" config-ref="Snowflake_Config" transactionalAction="ALWAYS_JOIN">
+																					<snowflake:update doc:name="Update credited amount in database" doc:id="4fc9adf2-997a-42c3-be8f-5bfca67af7c1" config-ref="Snowflake_Config" transactionalAction="ALWAYS_JOIN" target="creditResult">
 									<snowflake:sql><![CDATA[UPDATE BANK_CUSTOMER_DATA
 SET BALANCE=BALANCE+:AMOUNT
 WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
@@ -235,6 +241,12 @@ WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
 	ACCOUNTNUMBER: vars.beneficiaryAccount
 }]]]></snowflake:input-parameters>
 								</snowflake:update>
+                                <logger level="INFO" doc:name="UPI credit affected rows" message="#['UPI credit affected rows: ' ++ ((vars.creditResult.affectedRows default 0) as String)]"/>
+                                <choice doc:name="Validate UPI beneficiary credit update">
+                                    <when expression="#[(vars.creditResult.affectedRows default 0) as Number != 1]">
+                                        <raise-error type="MULE:EXPRESSION" description="UPI beneficiary credit did not update exactly one account row."/>
+                                    </when>
+                                </choice>
 																					<logger level="INFO" doc:name=" Store Transaction" doc:id="170f2fae-9ed1-4665-aff2-7bc2bfe38ef7" message="=========== Store Transaction=========" />
 																					<snowflake:insert doc:name="Insert transactions history in database" doc:id="dc90dc6c-aead-4e19-bc89-80c39996e5f4" config-ref="Snowflake_Config" transactionalAction="ALWAYS_JOIN">
 									<snowflake:sql><![CDATA[INSERT INTO MONEY_TRANSFER_DETAILS
