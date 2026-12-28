@@ -12,6 +12,7 @@ http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/
 	
 	<flow name="post:\payments\upi:application\json:universal-banking-all-services-sapi-config">
         <logger level="INFO" message="===== Start UPI money transfer=====" doc:name="Start UPI money transfer"/>
+        <set-variable variableName="upiTransferVerified" value="#[false]" doc:name="Initialize UPI verification status"/>
 		<set-variable value="#[payload.fromAccount]" doc:name="fromAccount" doc:id="b136e94e-55fe-4888-81af-2f24176709ec" variableName="fromAccount" />
 		<set-variable value="#[payload.amount]" doc:name="amount" doc:id="b6b810f3-d8fd-4221-9eff-0806c8a32a6c" variableName="amount" />
 		<choice doc:name="Validate Amount" doc:id="4282d6bc-ff0a-4592-8549-2db3b952bc04" >
@@ -331,6 +332,7 @@ output application/json
                                         <raise-error type="MULE:EXPRESSION" description="UPI beneficiary credit was not confirmed in the committed Snowflake balance."/>
                                     </when>
                                 </choice>
+                                <set-variable variableName="upiTransferVerified" value="#[true]" doc:name="Mark UPI transfer verified"/>
                                 <logger level="INFO" doc:name="Before select database" doc:id="89ef8959-897d-4533-8eb4-e1cf28060eb3" message="#[write(payload,'application/json')]" />
 																				<set-variable value="#[vars.receiverName]" doc:name="customerName" doc:id="0326daa9-3a6e-46cf-ab63-0a56f9ce4c94" variableName="customerName" />
 																				<scatter-gather doc:name="Scatter-Gather" doc:id="697b3b2c-08bb-406f-a19b-c6dfe9543b4c">
@@ -603,7 +605,9 @@ output application/x-www-form-urlencoded
 										</choice>
 									</otherwise>
 								</choice>
-								<ee:transform doc:name="output" doc:id="ebeacfce-8c06-48da-996e-4d586e13d336">
+								<choice doc:name="Return success only after verified UPI balance updates">
+                                    <when expression="#[vars.upiTransferVerified default false]">
+                                <ee:transform doc:name="output" doc:id="ebeacfce-8c06-48da-996e-4d586e13d336">
 									<ee:message>
 										<ee:set-payload><![CDATA[%dw 2.0
 output application/json
@@ -639,6 +643,21 @@ output application/json
 }]]></ee:set-payload>
 									</ee:message>
 								</ee:transform>
+                                    </when>
+                                    <otherwise>
+                                        <ee:transform doc:name="Return failed UPI response when transfer was not verified">
+                                            <ee:message>
+                                                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "FAILED",
+    message: "UPI transfer was not executed or balance verification did not complete. No successful payment is being reported."
+}]]></ee:set-payload>
+                                            </ee:message>
+                                        </ee:transform>
+                                    </otherwise>
+                                </choice>
 								<logger level="INFO" doc:name="End UPI money transfer" doc:id="31078c6c-117a-4128-a6ef-02fbfb39ae50" message='===== End UPI money transfer====="' />
 							
 </otherwise>
