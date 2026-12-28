@@ -87,6 +87,7 @@ output application/json
        FULLNAME,
        EMAIL,
        MOBILENUMBER,
+       BALANCE,
        STATUS,
        IFSC_CODE
 FROM BANK_CUSTOMER_DATA
@@ -112,6 +113,7 @@ output application/json
 					<otherwise>
 						<set-variable value="#[payload[0].STATUS]" doc:name="beneficiaryStatus" doc:id="9bf67138-bc3a-43f2-9aa4-a7b0d954bb6b" variableName="beneficiaryStatus"/>
 										<set-variable value="#[payload[0].ACCOUNTNUMBER]" doc:name="beneficiaryAccount" doc:id="41867752-3d81-4d21-b9da-b5cc3c6ba0c8" variableName="beneficiaryAccount" />
+						<set-variable value="#[(payload[0].BALANCE default 0) as Number]" doc:name="receiverBalanceBefore" variableName="receiverBalanceBefore" />
 										<choice doc:name="Validate Self Transfer" doc:id="13889b4d-b54e-43b9-82bb-a506f15f90c0">
 											<when expression="#[vars.fromAccount == vars.beneficiaryAccount]">
 												<ee:transform doc:name="Transform Message" doc:id="a88e34bc-9364-471f-866b-ffa86cff9227" >
@@ -248,7 +250,7 @@ WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
                                     </when>
                                 </choice>
 																					<logger level="INFO" doc:name=" Store Transaction" doc:id="170f2fae-9ed1-4665-aff2-7bc2bfe38ef7" message="=========== Store Transaction=========" />
-																					<snowflake:insert doc:name="Insert transactions history in database" doc:id="dc90dc6c-aead-4e19-bc89-80c39996e5f4" config-ref="Snowflake_Config">
+																					<snowflake:insert doc:name="Insert transactions history in database" doc:id="dc90dc6c-aead-4e19-bc89-80c39996e5f4" config-ref="Snowflake_Config" target="historyInsertResult">
 									<snowflake:sql><![CDATA[INSERT INTO MONEY_TRANSFER_DETAILS
 (
 TRANSACTIONID,
@@ -288,6 +290,12 @@ CURRENT_TIMESTAMP()
 	IFSC_CODE: vars.IFSC_CODE
 }]]]></snowflake:input-parameters>
 								</snowflake:insert>
+                                <logger level="INFO" doc:name="UPI history insert affected rows" message="#['UPI history insert affected rows: ' ++ ((vars.historyInsertResult.affectedRows default 0) as String)]"/>
+                                <choice doc:name="Validate UPI history insert">
+                                    <when expression="#[(vars.historyInsertResult.affectedRows default 0) as Number != 1]">
+                                        <raise-error type="MULE:EXPRESSION" description="UPI transfer history was not inserted into MONEY_TRANSFER_DETAILS."/>
+                                    </when>
+                                </choice>
 																					<logger level="INFO" doc:name="Success Response" doc:id="ac58dfbd-e47e-4d32-8a51-2778cfe94dc9" message="=============Success Response==============" />
 																					<error-handler >
 																						<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="9c51c2b6-1b3e-4a76-9936-6341d5a4b3a4" type="ANY">
@@ -305,8 +313,26 @@ output application/json
 																						</on-error-propagate>
 																					</error-handler>
 																				</try>
-																<logger level="INFO" doc:name="Before select database" doc:id="89ef8959-897d-4533-8eb4-e1cf28060eb3" message="#[write(payload,'application/json')]" />
-																				<set-variable value="#[vars.beneficiaryName]" doc:name="customerName" doc:id="0326daa9-3a6e-46cf-ab63-0a56f9ce4c94" variableName="customerName" />
+                                <snowflake:select doc:name="Verify committed UPI sender balance" config-ref="Snowflake_Config" target="senderBalanceCheck">
+                                    <snowflake:sql><![CDATA[SELECT BALANCE FROM BANK_CUSTOMER_DATA WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
+                                    <snowflake:input-parameters><![CDATA[#[{ ACCOUNTNUMBER: vars.fromAccount }]]]></snowflake:input-parameters>
+                                </snowflake:select>
+                                <choice doc:name="Verify committed UPI sender debit">
+                                    <when expression="#[isEmpty(vars.senderBalanceCheck) or ((vars.senderBalanceCheck[0].BALANCE as Number) != ((vars.sourceBalance as Number) - (vars.amount as Number)))]">
+                                        <raise-error type="MULE:EXPRESSION" description="UPI sender debit was not confirmed in the committed Snowflake balance."/>
+                                    </when>
+                                </choice>
+                                <snowflake:select doc:name="Verify committed UPI beneficiary balance" config-ref="Snowflake_Config" target="beneficiaryBalanceCheck">
+                                    <snowflake:sql><![CDATA[SELECT BALANCE FROM BANK_CUSTOMER_DATA WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
+                                    <snowflake:input-parameters><![CDATA[#[{ ACCOUNTNUMBER: vars.beneficiaryAccount }]]]></snowflake:input-parameters>
+                                </snowflake:select>
+                                <choice doc:name="Verify committed UPI beneficiary credit">
+                                    <when expression="#[isEmpty(vars.beneficiaryBalanceCheck) or ((vars.beneficiaryBalanceCheck[0].BALANCE as Number) != ((vars.receiverBalanceBefore as Number) + (vars.amount as Number)))]">
+                                        <raise-error type="MULE:EXPRESSION" description="UPI beneficiary credit was not confirmed in the committed Snowflake balance."/>
+                                    </when>
+                                </choice>
+                                <logger level="INFO" doc:name="Before select database" doc:id="89ef8959-897d-4533-8eb4-e1cf28060eb3" message="#[write(payload,'application/json')]" />
+																				<set-variable value="#[vars.receiverName]" doc:name="customerName" doc:id="0326daa9-3a6e-46cf-ab63-0a56f9ce4c94" variableName="customerName" />
 																				<scatter-gather doc:name="Scatter-Gather" doc:id="697b3b2c-08bb-406f-a19b-c6dfe9543b4c">
 									<route>
 										<logger level="INFO" doc:name="Before otp email sending to user" doc:id="3b3b290e-31de-4f3a-85ec-55b0bd5e200b" message="======Before email sending to user========" />
