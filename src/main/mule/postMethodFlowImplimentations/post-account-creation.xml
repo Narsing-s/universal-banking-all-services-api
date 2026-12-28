@@ -183,7 +183,7 @@ values (:FullName, :dateOfBirth, :mobileNumber, :bankName, :email, :address, :aa
 						<email:to-address value="#[vars.inputPayload.email]" />
 						<email:to-address value="support.realbank@gmail.com" />
 					</email:to-addresses>
-					<email:body contentType="text/html" encoding="UTF-8" />
+					<email:body contentType="text/html" encoding="UTF-8"><email:content><![CDATA[#[vars.emailBody]]]></email:content></email:body>
 				</email:send>
 				<ee:transform doc:name="response" doc:id="1d96dd8c-43b0-44a3-8dec-53efeda0e615" >
 					<ee:message >
@@ -200,6 +200,7 @@ output application/json
 			"accountNumber": vars.accountNumber,
 			"bankName": vars.inputAttributes.bankName,
 			"ifsc_code": vars.ifsc,
+			"branch_name": vars.branchName,
 			"user_input_data": {
 				"data": vars.inputPayload
 			}
