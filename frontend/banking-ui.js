@@ -95,7 +95,70 @@ function bindCard(o,id){
  });
 }
 function base(){return "/api"}
-function showResult(el,status,label,payload){el.className="result "+(typeof status==="number"&&status>=200&&status<300?"ok":"bad");el.innerHTML='<div class="result-bar"><strong>'+esc(String(status)+" "+label)+'</strong><span>API response</span></div><pre></pre>';el.querySelector("pre").textContent=typeof payload==="string"?payload:JSON.stringify(payload,null,2);if(typeof status==="number"&&status>=200&&status<300){$("#metric-status").textContent="Reachable";$("#connection-label").textContent="API reachable";$("#connection-label").previousElementSibling.style.background="#66d9d0"}else{$("#metric-status").textContent="Check required"}}
+function responseLabel(key){
+ const known={accountNumber:"Account number",accountNo:"Account number",account_number:"Account number",ifsc:"IFSC code",ifscCode:"IFSC code",ifsc_code:"IFSC code",branch:"Branch",branchName:"Branch name",branch_name:"Branch name",customerName:"Customer name",fullName:"Customer name",transactionId:"Transaction ID",transaction_id:"Transaction ID",referenceId:"Reference ID",reference_id:"Reference ID",utr:"UTR",applicationId:"Application ID",beneficiaryName:"Beneficiary name",beneficiaryAccount:"Beneficiary account",mobileNumber:"Mobile number",email:"Email address",createdAt:"Created at",updatedAt:"Updated at",status:"Status",message:"Message",description:"Description",amount:"Amount",balance:"Available balance",availableBalance:"Available balance",openingBalance:"Opening balance",closingBalance:"Closing balance",interestRate:"Interest rate",loanAmount:"Loan amount",monthlySalary:"Monthly salary",currency:"Currency",type:"Type",mode:"Transfer mode"};
+ return known[key]||String(key).replace(/([a-z0-9])([A-Z])/g,"$1 $2").replace(/[_-]+/g," ").replace(/^./,s=>s.toUpperCase());
+}
+function responseValue(key,value){
+ if(value===null||value===undefined||value==="")return "—";
+ const k=String(key).toLowerCase();
+ if(/account(number|no)?|card(number|no)?|aadhaar|mobile(number)?|phone(number)?/.test(k)){
+  const s=String(value);return s.length>4?"•••• "+s.slice(-4):"••••";
+ }
+ if(typeof value==="boolean")return value?"Yes":"No";
+ if(typeof value==="number"&&/(amount|balance|salary|deposit|withdraw|loan|interest|fee|charge)/i.test(key)){
+  try{return new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR",maximumFractionDigits:2}).format(value)}catch(_){}
+ }
+ if(typeof value==="string"&&/date|time|createdat|updatedat/i.test(key)){
+  const d=new Date(value);if(!Number.isNaN(d.getTime()))return d.toLocaleString("en-IN",{dateStyle:"medium",timeStyle:"short"});
+ }
+ if(typeof value==="object")return Array.isArray(value)?value.length+" item(s)":"Details available";
+ return String(value);
+}
+function responseFields(data){
+ if(data===null||typeof data!=="object")return '<div class="bank-response-value">'+esc(String(data))+'</div>';
+ if(Array.isArray(data))return responseArray(data);
+ const entries=Object.entries(data).filter(([k])=>!/^stacktrace$/i.test(k));
+ if(!entries.length)return '<p class="bank-response-empty">The API returned an empty object.</p>';
+ return '<div class="bank-response-fields">'+entries.map(([key,value])=>{
+  if(value&&typeof value==="object"&&!Array.isArray(value)){
+   return '<section class="bank-response-group"><h4>'+esc(responseLabel(key))+'</h4>'+responseFields(value)+'</section>';
+  }
+  if(Array.isArray(value)){
+   return '<section class="bank-response-group"><h4>'+esc(responseLabel(key))+'</h4>'+responseArray(value)+'</section>';
+  }
+  const raw=String(key).toLowerCase();
+  const tone=/(status|result)/.test(raw)?(/success|approved|completed|active|posted/i.test(String(value))?"positive":/fail|reject|error|pending/i.test(String(value))?"caution":""):"";
+  return '<div class="bank-response-field"><span>'+esc(responseLabel(key))+'</span><strong class="'+tone+'">'+esc(responseValue(key,value))+'</strong></div>';
+ }).join("")+'</div>';
+}
+function responseArray(items){
+ if(!items.length)return '<p class="bank-response-empty">No records were returned.</p>';
+ if(items.every(x=>x&&typeof x==="object"&&!Array.isArray(x))){
+  const keys=[...new Set(items.flatMap(x=>Object.keys(x)))].filter(k=>!/^stacktrace$/i.test(k)).slice(0,8);
+  return '<div class="bank-response-table-wrap"><table class="bank-response-table"><thead><tr>'+keys.map(k=>'<th>'+esc(responseLabel(k))+'</th>').join("")+'</tr></thead><tbody>'+items.map(item=>'<tr>'+keys.map(k=>'<td>'+esc(responseValue(k,item[k]))+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
+ }
+ return '<ol class="bank-response-list">'+items.map(x=>'<li>'+esc(typeof x==="object"?JSON.stringify(x):String(x))+'</li>').join("")+'</ol>';
+}
+function showResult(el,status,label,payload){
+ const successful=typeof status==="number"&&status>=200&&status<300;
+ const raw=typeof payload==="string"?payload:JSON.stringify(payload,null,2);
+ let parsed=null,hasJson=false;
+ if(typeof payload!=="string"){parsed=payload;hasJson=true}
+ else if(payload.trim()){try{parsed=JSON.parse(payload);hasJson=true}catch(_){}}
+ const statusText=String(status)+" "+label;
+ let summary="The request was processed by the banking API.";
+ if(!successful)summary="The API request needs attention. Review the message and technical response below.";
+ if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed)){
+  const msg=parsed.message||parsed.error||parsed.description;
+  if(msg)summary=String(msg);
+ }else if(typeof parsed==="string"&&parsed)summary=parsed;
+ const content=hasJson?responseFields(parsed):'<div class="bank-response-value">'+(raw.trim()?esc(raw):"The API returned no response body.")+'</div>';
+ el.className="result "+(successful?"ok":"bad");
+ el.innerHTML='<div class="result-bar"><strong>'+esc(statusText)+'</strong><span>'+(successful?"Banking response":"API response")+'</span></div><div class="bank-response"><div class="bank-response-summary"><span class="bank-response-icon">'+(successful?"✓":"!")+'</span><div><strong>'+(successful?"Request response":"Request not completed")+'</strong><p>'+esc(summary)+'</p></div></div><div class="bank-response-content">'+content+'</div><details class="bank-technical"><summary>Technical response (original API body)</summary><pre></pre></details></div>';
+ el.querySelector(".bank-technical pre").textContent=raw;
+ if(successful){$("#metric-status").textContent="Reachable";$("#connection-label").textContent="API reachable";$("#connection-label").previousElementSibling.style.background="#66d9d0"}else{$("#metric-status").textContent="Check required"}
+}
 async function health(target){const btn=$("#health-check");if(btn){btn.disabled=true;btn.textContent="Checking…"}try{const r=await fetch(base()+"/health",{headers:apiHeaders({Accept:"application/json"})});const raw=await r.text();showResult(target,r.status,r.statusText,raw)}catch(e){showResult(target,"NETWORK","Request failed",{error:e.message,help:"Confirm MuleSoft is running on the configured URL and that CORS allows this frontend origin."})}finally{if(btn){btn.disabled=false;btn.textContent="Check API health"}}}
 $("#health-check").addEventListener("click",()=>health($("#dash-result")));
 function esc(v){return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
