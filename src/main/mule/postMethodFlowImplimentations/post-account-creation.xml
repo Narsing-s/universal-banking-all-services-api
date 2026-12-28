@@ -111,7 +111,58 @@ output application/json
 				<logger level="INFO" doc:name="The customer account is already existed in DB" doc:id="8418e529-7883-4ec8-9ded-b1a7a87d5fa7" message="----------------------------The customer account is already existed in DB--------------------------" />
 			</when>
 			<otherwise >
-				<logger level="INFO" doc:name="Before account creation flow" doc:id="07c35507-acb1-4faf-ba9e-6ecb1f655608" message="============Before account creation flow=========" />
+				<!-- Cross-replica uniqueness guard. The hybrid-table primary key is enforced by Snowflake. -->
+				<set-variable variableName="accountLockError" value="#[null]" doc:name="Reset account lock error" />
+				<set-variable variableName="accountLockRequestId" value="#[uuid() as String]" doc:name="Account lock request id" />
+				<try doc:name="Atomically reserve customer identities">
+					<snowflake:insert doc:name="Reserve Aadhaar email and mobile identities" config-ref="Snowflake_Config">
+						<snowflake:sql><![CDATA[INSERT INTO BANK_ACCOUNT_CREATION_LOCKS (IDENTITY_KEY, IDENTITY_TYPE, REQUEST_ID, CREATED_AT)
+SELECT SHA2(CONCAT(UPPER(TRIM(:bankName)), '|AADHAAR|', REGEXP_REPLACE(COALESCE(:aadhaarNumber, ''), '[^0-9]', '')), 256), 'AADHAAR', :requestId, CURRENT_TIMESTAMP()
+WHERE NULLIF(REGEXP_REPLACE(COALESCE(:aadhaarNumber, ''), '[^0-9]', ''), '') IS NOT NULL
+UNION ALL
+SELECT SHA2(CONCAT(UPPER(TRIM(:bankName)), '|EMAIL|', UPPER(TRIM(COALESCE(:email, '')))), 256), 'EMAIL', :requestId, CURRENT_TIMESTAMP()
+WHERE NULLIF(TRIM(COALESCE(:email, '')), '') IS NOT NULL
+UNION ALL
+SELECT SHA2(CONCAT(UPPER(TRIM(:bankName)), '|MOBILE|', RIGHT(REGEXP_REPLACE(COALESCE(:mobileNumber, ''), '[^0-9]', ''), 10)), 256), 'MOBILE', :requestId, CURRENT_TIMESTAMP()
+WHERE NULLIF(RIGHT(REGEXP_REPLACE(COALESCE(:mobileNumber, ''), '[^0-9]', ''), 10), '') IS NOT NULL;]]></snowflake:sql>
+						<snowflake:input-parameters><![CDATA[#[{
+							"bankName": vars.inputAttributes.bankName,
+							"aadhaarNumber": vars.inputAttributes.aadhaarNumber default "",
+							"email": vars.inputPayload.email,
+							"mobileNumber": vars.inputPayload.mobileNumber,
+							"requestId": vars.accountLockRequestId
+						}]]]></snowflake:input-parameters>
+					</snowflake:insert>
+					<error-handler>
+						<on-error-continue type="ANY" logException="true">
+							<set-variable variableName="accountLockError" value="#[error.description default error.detailedDescription default 'Account identity reservation failed']" />
+						</on-error-continue>
+					</error-handler>
+				</try>
+				<choice doc:name="Reject duplicate identity or fail closed">
+					<when expression="#[vars.accountLockError != null]">
+						<set-variable variableName="httpStatus" value="#[if (upper(vars.accountLockError as String) contains 'DUPLICATE' or upper(vars.accountLockError as String) contains 'UNIQUE' or upper(vars.accountLockError as String) contains 'PRIMARY KEY') 409 else 503]" />
+						<ee:transform doc:name="Account identity already claimed or lock service unavailable">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var duplicate = upper(vars.accountLockError as String) contains "DUPLICATE" or upper(vars.accountLockError as String) contains "UNIQUE" or upper(vars.accountLockError as String) contains "PRIMARY KEY"
+---
+{
+  bank_account_detailes: {
+    account_status: {
+      status: "FAILED",
+      statusCode: if (duplicate) "409" else "503",
+      message: if (duplicate) "An account already exists or is being created for the supplied Aadhaar, email, or mobile number." else "Account creation is temporarily unavailable because the duplicate-prevention check could not be completed. No account was created."
+    }
+  }
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+						<logger level="WARN" doc:name="Account creation blocked by identity guard" message="#[if (vars.httpStatus == 409) 'Duplicate customer identity rejected' else 'Identity guard unavailable; account creation failed closed']" />
+					</when>
+					<otherwise>
+						<logger level="INFO" doc:name="Before account creation flow" doc:id="07c35507-acb1-4faf-ba9e-6ecb1f655608" message="============Before account creation flow=========" />
 				<ee:transform doc:name="auto Account Number creation after user send thier basic data" doc:id="e7a7cb14-e11d-4907-b722-0516fee3b9c1" >
 					<ee:message >
 						<ee:set-payload ><![CDATA[%dw 2.0
@@ -200,8 +251,9 @@ output application/json
 					</ee:message>
 				</ee:transform>
 				<logger level="INFO" doc:name="End Account created successfully flow" doc:id="a32b762f-2953-4c3c-8abf-17e3d86136b5" message="-------------------End Account created successfully flow--------------" />
-			
-</otherwise>
+					</otherwise>
+				</choice>
+			</otherwise>
 		</choice>
 		<logger level="INFO" doc:name="End Account created successfully flow" doc:id="2437faf8-1756-47d6-ad44-878f790bce9c" message="#[payload]"/>
     </flow>
