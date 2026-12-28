@@ -15,7 +15,7 @@ http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mul
 		<set-variable value="#[%dw 2.0&#10;output application/json&#10;var inp = []&#10;---&#10;inp&lt;&lt;payload reduce ((item, accumulator) -&gt; item)]" doc:name="inputPayload" doc:id="e8415363-51d4-4a2e-86ee-b45f999b42cf" variableName="inputPayload" />
 		<logger level="INFO" doc:name="Before Choice" doc:id="6ea55689-e864-4ee1-bb8c-45668688b42c" message="------------------Before Choice---------------" />
 		<choice doc:name="Choice" doc:id="97f2d16c-da1a-403e-be31-44b99b529878" >
-			<when expression="#[vars.inputPayload.address == null or vars.inputPayload.mobileNumber == null or vars.inputPayload.FullName == null or vars.inputPayload.dateOfBirth == null or vars.inputPayload.email == null]" >
+			<when expression='#[vars.inputPayload.address == null or vars.inputPayload.mobileNumber == null or trim((vars.inputPayload.mobileNumber default "") as String) == "" or vars.inputPayload.FullName == null or vars.inputPayload.dateOfBirth == null or vars.inputPayload.email == null or trim((vars.inputPayload.email default "") as String) == "" or vars.inputAttributes.bankName == null or trim((vars.inputAttributes.bankName default "") as String) == ""]' >
 				<raise-error doc:name="Raise error" doc:id="5e4fdc6d-476f-40ed-8715-457d216e49ba" type='"HTTP:INVALID_REQUEST" ' description='"REQUIRED_KEY_FIELDS_MISSING" ' />
 			</when>
 			<otherwise >
@@ -111,7 +111,29 @@ output application/json
 				<logger level="INFO" doc:name="The customer account is already existed in DB" doc:id="8418e529-7883-4ec8-9ded-b1a7a87d5fa7" message="----------------------------The customer account is already existed in DB--------------------------" />
 			</when>
 			<otherwise >
-				<logger level="INFO" doc:name="Before account creation flow" doc:id="07c35507-acb1-4faf-ba9e-6ecb1f655608" message="============Before account creation flow=========" />
+				<!-- Cross-replica uniqueness guard. The hybrid-table primary key is enforced by Snowflake. -->
+				<set-variable variableName="accountLockError" value="#[null]" doc:name="Reset account lock error" />
+				<set-variable variableName="accountLockRequestId" value="#[uuid() as String]" doc:name="Account lock request id" />
+				<try doc:name="Reserve identities and create account atomically" transactionalAction="ALWAYS_BEGIN">
+					<snowflake:insert doc:name="Reserve Aadhaar email and mobile identities" config-ref="Snowflake_Config" transactionalAction="ALWAYS_JOIN">
+						<snowflake:sql><![CDATA[INSERT INTO BANK_ACCOUNT_CREATION_LOCKS (IDENTITY_KEY, IDENTITY_TYPE, REQUEST_ID, CREATED_AT)
+SELECT SHA2(CONCAT(UPPER(TRIM(:bankName)), '|AADHAAR|', REGEXP_REPLACE(COALESCE(:aadhaarNumber, ''), '[^0-9]', '')), 256), 'AADHAAR', :requestId, CURRENT_TIMESTAMP()
+WHERE NULLIF(REGEXP_REPLACE(COALESCE(:aadhaarNumber, ''), '[^0-9]', ''), '') IS NOT NULL
+UNION ALL
+SELECT SHA2(CONCAT(UPPER(TRIM(:bankName)), '|EMAIL|', UPPER(TRIM(COALESCE(:email, '')))), 256), 'EMAIL', :requestId, CURRENT_TIMESTAMP()
+WHERE NULLIF(TRIM(COALESCE(:email, '')), '') IS NOT NULL
+UNION ALL
+SELECT SHA2(CONCAT(UPPER(TRIM(:bankName)), '|MOBILE|', RIGHT(REGEXP_REPLACE(COALESCE(:mobileNumber, ''), '[^0-9]', ''), 10)), 256), 'MOBILE', :requestId, CURRENT_TIMESTAMP()
+WHERE NULLIF(RIGHT(REGEXP_REPLACE(COALESCE(:mobileNumber, ''), '[^0-9]', ''), 10), '') IS NOT NULL;]]></snowflake:sql>
+						<snowflake:input-parameters><![CDATA[#[{
+							"bankName": vars.inputAttributes.bankName,
+							"aadhaarNumber": vars.inputAttributes.aadhaarNumber default "",
+							"email": vars.inputPayload.email,
+							"mobileNumber": vars.inputPayload.mobileNumber,
+							"requestId": vars.accountLockRequestId
+						}]]]></snowflake:input-parameters>
+					</snowflake:insert>
+						<logger level="INFO" doc:name="Before account creation flow" doc:id="07c35507-acb1-4faf-ba9e-6ecb1f655608" message="============Before account creation flow=========" />
 				<ee:transform doc:name="auto Account Number creation after user send thier basic data" doc:id="e7a7cb14-e11d-4907-b722-0516fee3b9c1" >
 					<ee:message >
 						<ee:set-payload ><![CDATA[%dw 2.0
@@ -123,7 +145,7 @@ output application/json
 					</ee:message>
 				</ee:transform>
 				<set-variable value="#[payload.accountNumber]" doc:name="accountNumber " doc:id="c2735db4-56ed-4136-b69b-97d0db1d8cd1" variableName="accountNumber" />
-				<snowflake:insert doc:name="Insert new customer data into real bank database" doc:id="b77a233c-4a82-43fa-814a-72257c8d33ce" config-ref="Snowflake_Config" >
+				<snowflake:insert doc:name="Insert new customer data into real bank database" doc:id="b77a233c-4a82-43fa-814a-72257c8d33ce" config-ref="Snowflake_Config" transactionalAction="ALWAYS_JOIN" >
 					<snowflake:sql ><![CDATA[insert into bank_customer_data(FullName,dateOfBirth,mobileNumber,bankName,email,address,aadhaarNumber,accountNumber,ifsc_code,branch_name,upiid)
 values (:FullName, :dateOfBirth, :mobileNumber, :bankName, :email, :address, :aadhaarNumber, :accountNumber, :ifsc_code, :branch_name, :upiid);]]></snowflake:sql>
 					<snowflake:input-parameters ><![CDATA[#[{
@@ -140,6 +162,30 @@ values (:FullName, :dateOfBirth, :mobileNumber, :bankName, :email, :address, :aa
 	"upiid": vars.upiid
 }]]]></snowflake:input-parameters>
 				</snowflake:insert>
+					<error-handler>
+						<on-error-propagate type="ANY" logException="true">
+							<set-variable variableName="accountLockError" value="#[error.description default error.detailedDescription default 'Account creation transaction failed']" />
+							<set-variable variableName="httpStatus" value="#[if (upper(vars.accountLockError as String) contains 'DUPLICATE' or upper(vars.accountLockError as String) contains 'UNIQUE' or upper(vars.accountLockError as String) contains 'PRIMARY KEY') 409 else 503]" />
+							<ee:transform doc:name="Account identity conflict or account creation unavailable">
+								<ee:message>
+									<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var duplicate = upper(vars.accountLockError as String) contains "DUPLICATE" or upper(vars.accountLockError as String) contains "UNIQUE" or upper(vars.accountLockError as String) contains "PRIMARY KEY"
+---
+{
+  bank_account_detailes: {
+    account_status: {
+      status: "FAILED",
+      statusCode: if (duplicate) "409" else "503",
+      message: if (duplicate) "An account already exists or is being created for the supplied Aadhaar, email, or mobile number." else "Account creation is temporarily unavailable because the identity reservation or database insert failed. No account was created."
+    }
+  }
+}]]></ee:set-payload>
+								</ee:message>
+							</ee:transform>
+						</on-error-propagate>
+					</error-handler>
+				</try>
 				<set-variable value="#[%dw 2.0&#10;output application/java&#10;&#10;---&#10;&quot;&lt;!DOCTYPE html&gt;&#10;&lt;html&gt;&#10;&lt;head&gt;&#10;&lt;meta charset='UTF-8'&gt;&#10;&lt;title&gt;Welcome to Real Bank&lt;/title&gt;&#10;&#10;&lt;style&gt;&#10;* {&#10;    margin: 0;&#10;    padding: 0;&#10;    box-sizing: border-box;&#10;}&#10;&#10;body {&#10;    background: #eef3f8;&#10;    font-family: 'Segoe UI', Arial, sans-serif;&#10;    padding: 30px 0;&#10;    color: #333;&#10;}&#10;&#10;.wrapper {&#10;    max-width: 760px;&#10;    margin: auto;&#10;    background: #ffffff;&#10;    border-radius: 20px;&#10;    overflow: hidden;&#10;    box-shadow: 0 15px 40px rgba(0, 0, 0, .15);&#10;}&#10;&#10;/* Header */&#10;.header {&#10;    background: linear-gradient(135deg, #002B5B, #0056B3, #0D6EFD);&#10;    padding: 45px;&#10;    color: #fff;&#10;    text-align: center;&#10;}&#10;&#10;.logo {&#10;    font-size: 38px;&#10;    font-weight: bold;&#10;    letter-spacing: 1px;&#10;}&#10;&#10;.tagline {&#10;    margin-top: 8px;&#10;    font-size: 15px;&#10;    opacity: .9;&#10;}&#10;&#10;/* Hero */&#10;.hero {&#10;    padding: 35px;&#10;    background: #f8fbff;&#10;    text-align: center;&#10;}&#10;&#10;.hero h2 {&#10;    color: #003366;&#10;    margin-bottom: 12px;&#10;    font-size: 30px;&#10;}&#10;&#10;.hero p {&#10;    color: #666;&#10;    line-height: 28px;&#10;    font-size: 15px;&#10;}&#10;&#10;.success {&#10;    margin: 25px auto;&#10;    width: 90%;&#10;    background: #E9F8EE;&#10;    border-left: 6px solid #16A34A;&#10;    padding: 18px;&#10;    border-radius: 10px;&#10;    font-size: 16px;&#10;    color: #0E7C3A;&#10;    font-weight: bold;&#10;}&#10;&#10;/* Account Card */&#10;.card {&#10;    margin: 30px;&#10;    border-radius: 16px;&#10;    overflow: hidden;&#10;    border: 1px solid #dfe6ee;&#10;}&#10;&#10;.card-title {&#10;    background: #003366;&#10;    color: white;&#10;    padding: 18px;&#10;    font-size: 20px;&#10;    font-weight: bold;&#10;}&#10;&#10;table {&#10;    width: 100%;&#10;    border-collapse: collapse;&#10;}&#10;&#10;td {&#10;    padding: 18px;&#10;    border-bottom: 1px solid #ececec;&#10;}&#10;&#10;td:first-child {&#10;    background: #fafafa;&#10;    font-weight: bold;&#10;    width: 38%;&#10;    color: #555;&#10;}&#10;&#10;.accno {&#10;    font-size: 24px;&#10;    font-weight: bold;&#10;    color: #0056B3;&#10;}&#10;&#10;.balance {&#10;    font-size: 26px;&#10;    font-weight: bold;&#10;    color: #16A34A;&#10;}&#10;&#10;.active {&#10;    background: #DDF8E7;&#10;    color: #118A43;&#10;    padding: 6px 18px;&#10;    border-radius: 25px;&#10;    font-weight: bold;&#10;}&#10;&#10;/* Feature Cards */&#10;.features {&#10;    display: flex;&#10;    gap: 18px;&#10;    padding: 0 30px 30px;&#10;}&#10;&#10;.feature {&#10;    flex: 1;&#10;    background: #f7fbff;&#10;    border: 1px solid #dbeafe;&#10;    padding: 22px;&#10;    border-radius: 15px;&#10;    text-align: center;&#10;}&#10;&#10;.feature .icon {&#10;    font-size: 40px;&#10;}&#10;&#10;.feature h3 {&#10;    margin: 15px 0;&#10;    color: #003366;&#10;}&#10;&#10;.feature p {&#10;    font-size: 13px;&#10;    line-height: 22px;&#10;    color: #666;&#10;}&#10;&#10;/* Security */&#10;.security {&#10;    margin: 0 30px 30px;&#10;    background: #FFF8EA;&#10;    padding: 22px;&#10;    border-left: 6px solid orange;&#10;    border-radius: 10px;&#10;}&#10;&#10;.security h3 {&#10;    margin-bottom: 12px;&#10;    color: #C97B00;&#10;}&#10;&#10;.security li {&#10;    margin: 10px 0;&#10;}&#10;&#10;/* Footer */&#10;.footer {&#10;    background: #002B5B;&#10;    padding: 35px;&#10;    text-align: center;&#10;    color: white;&#10;}&#10;&#10;.footer h3 {&#10;    margin-bottom: 10px;&#10;}&#10;&#10;.footer p {&#10;    line-height: 24px;&#10;    font-size: 13px;&#10;    opacity: .95;&#10;}&#10;&#10;.support {&#10;    margin-top: 20px;&#10;    padding-top: 20px;&#10;    border-top: 1px solid rgba(255, 255, 255, .2);&#10;}&#10;&lt;/style&gt;&#10;&#10;&lt;/head&gt;&#10;&#10;&lt;body&gt;&#10;&#10;&lt;div class='wrapper'&gt;&#10;&#10;&lt;div class='header'&gt;&#10;&#10;&lt;div class='logo'&gt;&#10;&#10;🏦 &quot; ++ (vars.inputAttributes.bankName default &quot;REAL BANK&quot;) ++ &quot;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='tagline'&gt;&#10;&#10;Safe • Secure • Trusted Banking&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='hero'&gt;&#10;&#10;&lt;h2&gt;&#10;&#10;Welcome,&#10;&quot; ++ upper(vars.inputPayload.FullName default &quot;CUSTOMER&quot;) ++ &quot; 👋&#10;&#10;&lt;/h2&gt;&#10;&#10;&lt;p&gt;&#10;&#10;Thank you for choosing&#10;&lt;b&gt;&quot; ++ (vars.inputAttributes.bankName default &quot;Real Bank&quot;) ++ &quot;&lt;/b&gt;.&#10;&#10;Your account has been successfully created and is now ready for banking.&#10;&#10;&lt;/p&gt;&#10;&#10;&lt;div class='success'&gt;&#10;&#10;✅ Account Created Successfully&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='card'&gt;&#10;&#10;&lt;div class='card-title'&gt;&#10;&#10;💳 Account Summary&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;table&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;👤 Customer Name&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.inputPayload.FullName default &quot;&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;🏦 Bank Name&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.inputAttributes.bankName default &quot;&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;🔖 IFSC Code&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.ifsc default &quot;&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;🏢 Branch Name&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.branchName default &quot;&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;💳 Account Number&lt;/td&gt;&#10;&lt;td class='accno'&gt;&quot; ++ (vars.accountNumber default &quot;&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;📱 Mobile Number&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.inputPayload.mobileNumber default &quot;&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;📧 Email Address&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.inputPayload.email default &quot;&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;🪪 Aadhaar Number&lt;/td&gt;&#10;&lt;td&gt;XXXX XXXX &quot; ++ (((vars.inputAttributes.aadhaarNumber default &quot;&quot;) as String)[-4 to -1]) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;📍 Address&lt;/td&gt;&#10;&lt;td&gt;&quot; ++ (vars.inputPayload.address default &quot;&quot;) ++ &quot;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;💰 Opening Balance&lt;/td&gt;&#10;&lt;td class='balance'&gt;₹0.00&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;tr&gt;&#10;&lt;td&gt;✅ Account Status&lt;/td&gt;&#10;&lt;td&gt;&lt;span class='active'&gt;ACTIVE&lt;/span&gt;&lt;/td&gt;&#10;&lt;/tr&gt;&#10;&#10;&lt;/table&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='features'&gt;&#10;&#10;&lt;div class='feature'&gt;&#10;&#10;&lt;div class='icon'&gt;📱&lt;/div&gt;&#10;&#10;&lt;h3&gt;Mobile Banking&lt;/h3&gt;&#10;&#10;&lt;p&gt;&#10;&#10;Transfer funds instantly.&#10;&#10;UPI Payments.&#10;&#10;Bill Payments.&#10;&#10;Recharge Services.&#10;&#10;&lt;/p&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='feature'&gt;&#10;&#10;&lt;div class='icon'&gt;🌐&lt;/div&gt;&#10;&#10;&lt;h3&gt;Internet Banking&lt;/h3&gt;&#10;&#10;&lt;p&gt;&#10;&#10;Mini Statement.&#10;&#10;Download Statements.&#10;&#10;Manage Beneficiaries.&#10;&#10;Profile Updates.&#10;&#10;&lt;/p&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='feature'&gt;&#10;&#10;&lt;div class='icon'&gt;💳&lt;/div&gt;&#10;&#10;&lt;h3&gt;Debit Card&lt;/h3&gt;&#10;&#10;&lt;p&gt;&#10;&#10;Card Controls.&#10;&#10;ATM Withdrawals.&#10;&#10;Contactless Payments.&#10;&#10;Transaction Limits.&#10;&#10;&lt;/p&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='security'&gt;&#10;&#10;&lt;h3&gt;&#10;&#10;🔐 Important Security Guidelines&#10;&#10;&lt;/h3&gt;&#10;&#10;&lt;ul&gt;&#10;&#10;&lt;li&gt;Never share your OTP, ATM PIN or CVV.&lt;/li&gt;&#10;&#10;&lt;li&gt;Real Bank never asks for passwords or OTP over phone.&lt;/li&gt;&#10;&#10;&lt;li&gt;Always verify beneficiaries before fund transfer.&lt;/li&gt;&#10;&#10;&lt;li&gt;Enable SMS &amp; Email transaction alerts.&lt;/li&gt;&#10;&#10;&lt;li&gt;Report unauthorized activity immediately.&lt;/li&gt;&#10;&#10;&lt;/ul&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;div class='footer'&gt;&#10;    &lt;b&gt;Real Bank&lt;/b&gt;&#10;    &lt;br/&gt;&lt;br/&gt;&#10;    📞 Customer Care: +91 9494207062&#10;    &lt;br/&gt;&#10;    ✉ support.realbank@gmail.com&#10;    &lt;br/&gt;&#10;    🌐 www.realbank.com&#10;    &lt;br/&gt;&lt;br/&gt;&#10;    © 2026 Real Bank. All Rights Reserved.&#10;    &lt;br/&gt;&lt;br/&gt;&#10;    This is an automated notification. Please do not reply to this email.&#10;&lt;/div&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/div&gt;&#10;&#10;&lt;/body&gt;&#10;&#10;&lt;/html&gt;&quot;]" doc:name="emailBody" doc:id="d6b7b9a3-3780-44be-976e-046e2a5149b1" variableName="emailBody" />
 				<parse-template doc:name="creating html templete with user data for user email conformation " doc:id="46494f33-840f-41e8-8ae0-255b799a7a70" >
 					<content >&lt;html&gt;
@@ -200,8 +246,7 @@ output application/json
 					</ee:message>
 				</ee:transform>
 				<logger level="INFO" doc:name="End Account created successfully flow" doc:id="a32b762f-2953-4c3c-8abf-17e3d86136b5" message="-------------------End Account created successfully flow--------------" />
-			
-</otherwise>
+			</otherwise>
 		</choice>
 		<logger level="INFO" doc:name="End Account created successfully flow" doc:id="2437faf8-1756-47d6-ad44-878f790bce9c" message="#[payload]"/>
     </flow>
