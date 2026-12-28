@@ -152,11 +152,7 @@ output application/json
 														<set-variable value="#[payload[0].ACCOUNTNUMBER as String]" doc:name="receiverAccount" doc:id="4c191cd8-be0a-485f-8492-f463e999c923" variableName="receiverAccount" />
 														<set-variable doc:name="receiverMobile" doc:id="c341487f-0b35-4a8e-9dd5-13b8a436bf5f" variableName="receiverMobile" value="#[payload[0].MOBILENUMBER as String]" />
 														<logger level="INFO" doc:name="Check Balance" doc:id="22f85678-9e26-4ad2-92ca-fe327daa41fd" message="===========Check Balance=============" />
- diagnose-upi-precheck-failure
-                                <logger level="INFO" doc:name="UPI precheck values" message="#['UPI precheck: sourceBalance=' ++ ((vars.sourceBalance default 0) as String) ++ ', amount=' ++ ((vars.amount default 0) as String)]"/>
-=======
                                 <logger level="INFO" doc:name="UPI source balance decision" message="#['UPI source balance check | account=' ++ (vars.fromAccount as String) ++ ' | available=' ++ ((vars.sourceBalance default 0) as String) ++ ' | requested=' ++ ((vars.amount default 0) as String)]"/>
- main
 														<choice doc:name="Choice" doc:id="f3f3df30-5051-44ee-8b27-a006fae8595b">
 							<when expression="#[vars.sourceBalance &lt; vars.amount]">
 								<ee:transform doc:name="insufficient balance" doc:id="0af4c6c9-366f-4616-8b5f-6af8f0ea2957">
@@ -183,11 +179,7 @@ AND DATE(TRANSACTIONDATE) = CURRENT_DATE()]]></snowflake:sql>
 }]]]></snowflake:input-parameters>
 								</snowflake:select>
 																<set-variable value="#[(payload[0].TOTAL_AMOUNT default 0) as Number]" doc:name="dailyTransferred" doc:id="430ea6f8-b569-443f-a564-f11b896a5e00" variableName="dailyTransferred" />
- diagnose-upi-precheck-failure
-                                <logger level="INFO" doc:name="UPI daily limit values" message="#['UPI daily limit check: transferredToday=' ++ ((vars.dailyTransferred default 0) as String) ++ ', requestedAmount=' ++ ((vars.amount default 0) as String) ++ ', limit=100000]"/>
-=======
                                         <logger level="INFO" doc:name="UPI daily limit decision" message="#['UPI daily limit check | account=' ++ (vars.fromAccount as String) ++ ' | alreadyTransferred=' ++ ((vars.dailyTransferred default 0) as String) ++ ' | requested=' ++ ((vars.amount default 0) as String) ++ ' | limit=100000]'"/>
- main
 																<choice doc:name="Daily Limit Validation" doc:id="854cfba1-9f7e-47bd-a48b-83c6c333eb25">
 									<when expression="#[(vars.dailyTransferred + vars.amount) &gt; 100000]">
 										<ee:transform doc:name="daily transfer limit reached" doc:id="427b550f-fdb2-421f-82b3-0eb619337e5b">
@@ -211,11 +203,7 @@ WHERE TRANSACTIONID = :TRANSACTIONID]]></snowflake:sql>
 	"TRANSACTIONID": vars.transactionId
 }]]]></snowflake:input-parameters>
 										</snowflake:select>
- diagnose-upi-precheck-failure
-                                <logger level="INFO" doc:name="UPI duplicate count" message="#['UPI duplicate transaction count: ' ++ ((payload[0].CNT default 0) as String)]"/>
-=======
                                                 <logger level="INFO" doc:name="UPI duplicate transaction decision" message="#['UPI duplicate check | transactionId=' ++ (vars.transactionId as String) ++ ' | count=' ++ ((payload[0].CNT default 0) as String)]"/>
- main
 																		<choice doc:name="Duplicate Validation" doc:id="a4d5d5dc-03b3-4404-a59b-2524adec34ce">
 											<when expression="#[(payload[0].CNT default 0) &gt; 0]">
 												<ee:transform doc:name="duplicate transaction found" doc:id="a0ce1994-d9ad-4b10-8026-ece4a8285a3e">
