@@ -19,11 +19,12 @@ http://www.mulesoft.org/schema/mule/snowflake http://www.mulesoft.org/schema/mul
 		<set-variable value="#[payload.tenure]" doc:name="tenure" doc:id="7b104d8e-f5d6-4048-aa86-db28c88c834d" variableName="tenure"/>
 		<validation:is-not-null doc:name="AccountNumber should be there in requested payload" doc:id="9e2630ac-11ad-4340-9dec-4c536d40c24e" config-ref="Validation_Config" value="#[payload.accountNumber]" message="Account Number is mandatory"/>
 		<validation:is-not-null doc:name="loanType should be there in requested payload" doc:id="1cc7f030-2d09-43c0-b9c6-ab663e68bbf4" config-ref="Validation_Config" value="#[payload.loanType]" message="Loan Type is mandatory"/>
+		<validation:is-true doc:name="Validate supported loan type" config-ref="Validation_Config" expression="#[['PERSONAL','HOME','VEHICLE','EDUCATION','GOLD','BUSINESS'] contains payload.loanType]" message="Unsupported loan type"/>
 		<validation:is-true doc:name="loan amount should be there in requested payload" doc:id="fdfe78ab-ccfd-40de-af27-70a31dd24901" config-ref="Validation_Config" message="Loan Amount is mandatory" expression="#[payload.loanAmount &gt; 0]"/>
-		<validation:is-true doc:name="tenure should be there in requested payload" doc:id="081feaa6-a664-4160-9eca-2fd2f76598f3" config-ref="Validation_Config" expression="#[payload.tenure &gt; 0]" message='"Tenure must be greater than zero"'/>
+		<validation:is-true doc:name="tenure should be there in requested payload" doc:id="081feaa6-a664-4160-9eca-2fd2f76598f3" config-ref="Validation_Config" expression="#[payload.tenure &gt; 0 and payload.tenure &lt;= 360]" message="Tenure must be between 1 and 360 months"/>
 		<snowflake:select doc:name="retrive customer deatiles by accountNumber" doc:id="dc8501e5-d5e9-4aa8-a0a7-4f61a5f250e2" config-ref="Snowflake_Config">
-			<snowflake:sql ><![CDATA[SELECT ACCOUNTNUMBER
-FROM bank_customer_data
+			<snowflake:sql ><![CDATA[SELECT ACCOUNTNUMBER, STATUS
+FROM MYDATABASE.PUBLIC.BANK_CUSTOMER_DATA
 WHERE ACCOUNTNUMBER = :accountNumber]]></snowflake:sql>
 			<snowflake:input-parameters ><![CDATA[#[{
 	"accountNumber": payload.accountNumber
@@ -40,17 +41,16 @@ WHERE ACCOUNTNUMBER = :accountNumber]]></snowflake:sql>
 		<snowflake:select doc:name="retrive customer balance and salary detailes by accountNumber" doc:id="c1165823-68b2-4338-8064-e4eedfeac251" config-ref="Snowflake_Config">
 			<snowflake:sql ><![CDATA[SELECT
     ACCOUNTNUMBER,
+    STATUS,
     BALANCE,
-    MONTHLYSALARY,
-    ANNUALINCOME
+    MONTHLYSALARY
 FROM MYDATABASE.PUBLIC.BANK_CUSTOMER_DATA
 WHERE ACCOUNTNUMBER = :ACCOUNTNUMBER;]]></snowflake:sql>
 			<snowflake:input-parameters ><![CDATA[#[{
 	"ACCOUNTNUMBER": vars.accountNumber
 }]]]></snowflake:input-parameters>
 		</snowflake:select>
-		<set-variable value="#[payload[0]]" doc:name="customer" doc:id="1917c9a5-5157-4641-9e97-be4575a7a765" variableName="customer"/>
-		<choice doc:name="Choice" doc:id="7181f3d7-9e22-4d52-a145-5ad4e55c80f8" >
+		<choice doc:name="Validate customer financial details" doc:id="7181f3d7-9e22-4d52-a145-5ad4e55c80f8" >
 			<when expression="#[isEmpty(payload)]">
 				<ee:transform doc:name="salary not found" doc:id="c5cc7c54-b4d3-4bcd-96cd-1e94df2e1552" >
 					<ee:message >
@@ -65,9 +65,20 @@ output application/json
 				</ee:transform>
 			</when>
 			<otherwise >
-				<set-variable value="#[payload[0].MONTHLYSALARY]" doc:name="salary" doc:id="708629ab-a1b5-45e8-b7e5-00282cf8b81d" variableName="salary"/>
-				<choice doc:name="Choice" doc:id="8e79194d-8182-475b-9bbf-400a93cd7ea3" >
-					<when expression="#[(vars.customer.MONTHLYSALARY as Number) &lt; 20000]">
+				<set-variable value="#[payload[0]]" doc:name="customer" doc:id="1917c9a5-5157-4641-9e97-be4575a7a765" variableName="customer"/>
+				<set-variable value="#[vars.customer.MONTHLYSALARY]" doc:name="salary" doc:id="708629ab-a1b5-45e8-b7e5-00282cf8b81d" variableName="salary"/>
+				<choice doc:name="Validate account and affordability" doc:id="8e79194d-8182-475b-9bbf-400a93cd7ea3" >
+					<when expression="#[vars.customer.STATUS != 'ACTIVE']">
+						<ee:transform doc:name="Inactive account response">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{ status: "REJECTED", errorType: "LOAN:ACCOUNT_INACTIVE", message: "Only ACTIVE accounts are eligible for loan applications" }]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+					</when>
+					<when expression="#[isEmpty(vars.customer.MONTHLYSALARY) or (vars.customer.MONTHLYSALARY as Number) &lt; 20000]">
 						<ee:transform doc:name="low salary" doc:id="c7316e1c-b6ed-4826-b0fc-aebe2efd5e64">
 							<ee:message>
 								<ee:set-payload><![CDATA[%dw 2.0
@@ -124,9 +135,20 @@ output application/java
 						</snowflake:select>
 						<choice doc:name="Choice" doc:id="1d9d69c2-7d16-4bcc-8d56-aeba472c255f" >
 							<when expression="#[!isEmpty(payload)]">
-								<logger level="INFO" doc:name="WARN" doc:id="c965e528-901f-4eb5-b927-5ebc16f883de" message="Duplicate loan found for #[vars.accountNumber]"/>
-							
-</when>
+								<ee:transform doc:name="Duplicate loan response">
+									<ee:message>
+										<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "DUPLICATE",
+    applicationId: payload[0].APPLICATIONID,
+    message: "An active loan application already exists for this account and loan type"
+}]]></ee:set-payload>
+									</ee:message>
+								</ee:transform>
+								<logger level="WARN" doc:name="Duplicate loan detected" doc:id="c965e528-901f-4eb5-b927-5ebc16f883de" message="Duplicate loan found for #[vars.accountNumber]"/>
+							</when>
 							<otherwise >
 								<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;vars.loanType match {&#10;    case "PERSONAL" -&gt; 12.5&#10;    case "HOME" -&gt; 8.5&#10;    case "VEHICLE" -&gt; 9.25&#10;    case "EDUCATION" -&gt; 7.5&#10;    case "GOLD" -&gt; 10.0&#10;    case "BUSINESS" -&gt; 13.5&#10;    else -&gt; 0&#10;}]' doc:name="interestRate" doc:id="c7b9e8cc-be00-49a5-bdf0-a21782b93f3f" variableName="interestRate" />
 								<set-variable value="#[(vars.interestRate/100)/12]" doc:name="monthlyRate" doc:id="d8c459d2-6356-4fbc-907d-db90be4d7da6" variableName="monthlyRate" />

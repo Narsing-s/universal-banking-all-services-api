@@ -9,12 +9,12 @@ http:
 
 db:
  sf:
-  name: "LEKYECN-KL78093"
+  name: "WZLBGDE-JF76257"
   warehouse: "COMPUTE_WH"
   database: "MYDATABASE"
   schema: "PUBLIC"
-  user: "UNIVERSALBANK"
-  password: "Universalbank@006"
+  user: "Mikq"
+  password: "Mikq@1234567890"
   role: "ACCOUNTADMIN"
   
 email:
@@ -26,3 +26,13 @@ email:
 api:
   name: "universal-banking-all-services-sapi"
   version: "1.0.0"
+# Optional Twilio SMS integration. Leave blank to skip Twilio notifications.
+twilio:
+ accountSid: ""
+
+# Optional integrations; set real values via secure deployment properties.
+aws:
+  accessKeyId: "DISABLED"
+  secretAccessKey: "DISABLED"
+ultramsg:
+  token: ""

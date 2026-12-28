@@ -1,20 +1,66 @@
 # 🏦 Universal Banking — All Services API
 
 <p align="center">
-  <strong>A unified banking experience. One API. Connected financial services.</strong>
+  <strong>ONE ENTRY POINT. MANY BANKING JOURNEYS.</strong>
   <br/>
-  <em>Designed to bring everyday banking journeys together through MuleSoft API-led connectivity and Snowflake-backed data services.</em>
+  <em>An integration-first banking service layer built with MuleSoft, RAML, DataWeave and Snowflake.</em>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Mule_Runtime-4.9.0-00A1DF?style=for-the-badge&logo=mulesoft&logoColor=white" alt="Mule Runtime 4.9.0"/>
-  <img src="https://img.shields.io/badge/Java-17-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white" alt="Java 17"/>
-  <img src="https://img.shields.io/badge/Snowflake-Data_Layer-29B5E8?style=for-the-badge&logo=snowflake&logoColor=white" alt="Snowflake"/>
-  <img src="https://img.shields.io/badge/API-RAML_1.0-5C2D91?style=for-the-badge" alt="RAML 1.0"/>
-  <img src="https://img.shields.io/badge/Build-Maven-C71A36?style=for-the-badge&logo=apachemaven&logoColor=white" alt="Maven"/>
+  <a href="https://github.com/Narsing-s/universal-banking-all-services-api"><img src="https://img.shields.io/badge/PROJECT-UNIVERSAL_BANKING-102A43?style=for-the-badge" alt="Universal Banking project"/></a>
+  <img src="https://img.shields.io/badge/MULE_RUNTIME-4.9.0-00A1DF?style=for-the-badge&logo=mulesoft&logoColor=white" alt="Mule Runtime 4.9.0"/>
+  <img src="https://img.shields.io/badge/API_CONTRACT-RAML_1.0-5C2D91?style=for-the-badge" alt="RAML 1.0"/>
+  <img src="https://img.shields.io/badge/DATAWEAVE-2.0-00A1DF?style=for-the-badge" alt="DataWeave 2.0"/>
+  <img src="https://img.shields.io/badge/DATA_LAYER-SNOWFLAKE-29B5E8?style=for-the-badge&logo=snowflake&logoColor=white" alt="Snowflake"/>
+  <img src="https://img.shields.io/badge/LICENSE-Apache--2.0-brightgreen?style=for-the-badge" alt="Apache License 2.0"/>
+</p>
+
+<p align="center">
+  <a href="#-project-vision--what-this-project-is-about">Vision</a> ·
+  <a href="#-what-has-been-built">Capabilities</a> ·
+  <a href="#-architecture-at-a-glance">Architecture</a> ·
+  <a href="#-api-resource-catalogue">API catalogue</a> ·
+  <a href="#-run-the-project-locally">Run locally</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
 ---
+
+> **The idea:** give clients one consistent API surface while MuleSoft coordinates the individual banking workflows, data operations and configured customer-notification integrations.
+
+## 🧭 The project at a glance
+
+| Layer | Responsibility | Project technology |
+|---|---|---|
+| Contract | Define resources, methods, payloads and responses | RAML 1.0 |
+| Orchestration | Route requests and coordinate business flows | Mule Runtime 4.9.0 + APIkit |
+| Transformation | Validate, calculate and map data | DataWeave 2.0 |
+| Persistence | Read and write application banking records | Snowflake |
+| Connectivity | HTTP, email and configured messaging integrations | Mule connectors |
+| Delivery | Resolve dependencies and package the Mule application | Maven + Mule Maven Plugin |
+
+**Explore by journey:** customer onboarding → accounts → beneficiaries → transfers → cards → loans → deposits → salary → OTP → customer assistance.
+
+<details>
+<summary><strong>📚 Navigate the documentation</strong></summary>
+
+- [Project vision](#-project-vision--what-this-project-is-about)
+- [Capabilities and service journeys](#-what-has-been-built)
+- [Flow-by-flow implementation walkthrough](#-complete-mulesoft-flow-by-flow-walkthrough)
+- [Architecture and request lifecycle](#-architecture-at-a-glance)
+- [Technology stack](#-technology-stack)
+- [API resource catalogue](#-api-resource-catalogue)
+- [Repository layout](#-repository-layout)
+- [Local setup and build](#-run-the-project-locally)
+- [API testing](#-api-testing-workflow)
+- [Snowflake data layer](#-snowflake-data-layer)
+- [Security and responsible use](#-security-and-responsible-use)
+- [Troubleshooting](#-troubleshooting)
+- [Future milestones](#-potential-next-milestones)
+- [Contribution guide](CONTRIBUTING.md)
+- [License](LICENSE)
+
+</details>
 
 ## 🌟 Project vision — What this project is about
 
@@ -763,7 +809,12 @@ The remaining processors calculate/store deposit values and prepare the fixed-de
 The flow reads the account's balance, monthly salary and annual income before applying the salary/eligibility and EMI calculations in DataWeave. It also checks for an existing application of the same loan type in an active processing state:
 
 ```sql
-SELECT ACCOUNTNUMBER, BALANCE, MONTHLYSALARY, ANNUALINCOME
+SELECT
+    ACCOUNTNUMBER,
+    STATUS,
+    BALANCE,
+    MONTHLYSALARY,
+    (MONTHLYSALARY * 12) AS ANNUALINCOME
 FROM MYDATABASE.PUBLIC.BANK_CUSTOMER_DATA
 WHERE ACCOUNTNUMBER = :ACCOUNTNUMBER;
 ```
@@ -914,72 +965,129 @@ The actual handler also contains mappings for the APIkit error types declared in
 
 ## 🧭 Architecture at a glance
 
-The project follows an API-led integration pattern: the API contract defines the resources, MuleSoft orchestrates request processing and integrations, and Snowflake stores the banking records.
+The solution uses a MuleSoft-led integration architecture. The RAML contract defines the public API, APIkit routes requests to resource flows, DataWeave and Choice processors implement transformations and business decisions, and Snowflake persists the banking records. Notification providers are optional side integrations.
 
 ```mermaid
-flowchart TD
-    A["Client Applications / Postman"] --> B["HTTP Listener<br/>port 8081"]
-    B --> C["RAML 1.0 API contract"]
-    C --> D["APIkit Router<br/>resource + method dispatch"]
-
-    D --> E1["Account & Customer flows<br/>create / get / update / delete"]
-    D --> E2["Payments & Transfers<br/>deposit / withdraw / UPI / IMPS / NEFT / RTGS"]
-    D --> E3["Cards & Beneficiaries<br/>issue / retrieve / manage"]
-    D --> E4["Loans, Deposits & Salary<br/>loan / FD / RD / salary"]
-    D --> E5["OTP & WhatsApp Assistance"]
-
-    subgraph MULE["MuleSoft resource-flow processing"]
-      direction TB
-      P1["Capture request payload + path/query attributes"]
-      P2["DataWeave 2.0<br/>normalize data, derive values, build payloads"]
-      P3{"Choice processors<br/>validations + business rules"}
-      P4["Snowflake SELECT<br/>load account / customer / beneficiary state"]
-      P5{"Business decision<br/>duplicate? active? balance? limit? expiry?"}
-      P6["Snowflake INSERT / UPDATE / DELETE<br/>persist banking changes"]
-      P7["Snowflake SELECT<br/>read back current result where implemented"]
-      P8["DataWeave response mapping<br/>success / rejected / not found"]
-      P1 --> P2 --> P3 --> P4 --> P5
-      P5 -->|"Allowed"| P6 --> P7 --> P8
-      P5 -->|"Rejected / not found"| P8
-      P3 -->|"Invalid request"| P8
+flowchart TB
+    subgraph CHANNELS["API consumers"]
+        CLIENT["Web / Mobile clients"]
+        POSTMAN["Postman / API clients"]
     end
 
-    E1 --> P1
-    E2 --> P1
-    E3 --> P1
-    E4 --> P1
-    E5 --> P1
+    subgraph EDGE["MuleSoft API entry"]
+        HTTP["HTTP Listener · :8081"]
+        RAML["RAML 1.0 contract"]
+        APIKIT["APIkit Router"]
+        CLIENT --> HTTP
+        POSTMAN --> HTTP
+        HTTP --> RAML --> APIKIT
+    end
 
-    P2 -. "Configured notification branch" .-> N1["Email Connector / SMTP"]
-    P2 -. "Configured notification branch" .-> N2["WhatsApp HTTP provider"]
-    P6 -. "Where configured" .-> N3["Amazon SNS connector"]
+    subgraph SERVICES["MuleSoft resource flows"]
+        direction TB
+        ACC["Customer & Account"]
+        PAY["Payments · Transfers · Deposit · Withdrawal"]
+        BEN["Beneficiaries"]
+        CARD["Cards"]
+        CREDIT["Loans · Fixed Deposit · Recurring Deposit · Salary"]
+        AUTH["OTP · WhatsApp Assistance"]
+        APIKIT --> ACC
+        APIKIT --> PAY
+        APIKIT --> BEN
+        APIKIT --> CARD
+        APIKIT --> CREDIT
+        APIKIT --> AUTH
+    end
 
-    P1 -. "Unhandled processor / connector error" .-> X["Global Error Handler"]
-    P2 -.-> X
-    P3 -.-> X
-    P4 -.-> X
-    P6 -.-> X
-    P7 -.-> X
-    X --> X2["Map error to HTTP status + JSON response<br/>and write diagnostic logs"]
-    P8 --> R["HTTP response to client"]
+    subgraph PROCESS["Shared flow processing pattern"]
+        direction TB
+        CAP["Capture body · path params · query params"]
+        DW["DataWeave 2.0 · normalize and transform"]
+        VALID{"Validation & business rules"}
+        READ["Snowflake read · current account / customer state"]
+        DECIDE{"Business decision"}
+        WRITE["Snowflake write · INSERT / UPDATE / DELETE"]
+        MAP["DataWeave response mapping"]
+        CAP --> DW --> VALID
+        VALID -->|Valid| READ --> DECIDE
+        VALID -->|Invalid| MAP
+        DECIDE -->|Approved| WRITE --> MAP
+        DECIDE -->|Rejected / missing| MAP
+    end
 
-    H[("Snowflake banking tables")] <--> P4
-    P6 --> H
-    P7 --> H
+    ACC --> CAP
+    PAY --> CAP
+    BEN --> CAP
+    CARD --> CAP
+    CREDIT --> CAP
+    AUTH --> CAP
+
+    subgraph DATA["Snowflake persistence"]
+        DB[("MYDATABASE.PUBLIC · banking tables")]
+        DDL["database/snowflake/*.sql · CREATE TABLE DDL"]
+        DDL -. "provisions missing tables; not runtime SQL" .-> DB
+    end
+    READ <--> DB
+    WRITE --> DB
+
+    subgraph OUTBOUND["Optional outbound integrations"]
+        SMTP["Email / SMTP"]
+        WA["WhatsApp HTTP provider"]
+        SNS["Amazon SNS · where configured"]
+    end
+    DW -. "notification branches in applicable flows" .-> SMTP
+    DW -. "notification branches in applicable flows" .-> WA
+    WRITE -. "where configured" .-> SNS
+
+    ERR["Global Error Handler · HTTP error mapping + logs"]
+    CAP -. "processing / connector errors" .-> ERR
+    DW -.-> ERR
+    VALID -.-> ERR
+    READ -.-> ERR
+    WRITE -.-> ERR
+
+    MAP --> RESPONSE["HTTP JSON response"]
+    ERR --> RESPONSE
+
+    classDef api fill:#e8f1ff,stroke:#3973b9,color:#15385b
+    classDef logic fill:#f1edff,stroke:#7961b5,color:#34265e
+    classDef data fill:#e4f6f4,stroke:#27877e,color:#164b46
+    classDef ext fill:#fff3df,stroke:#c18a2c,color:#65420d
+    class HTTP,RAML,APIKIT api
+    class CAP,DW,VALID,READ,DECIDE,WRITE,MAP logic
+    class DB,DDL data
+    class SMTP,WA,SNS ext
 ```
 
-### How a request moves through the actual Mule implementation
+### Snowflake data layer
 
-1. **Entry and routing:** A client sends an HTTP request to the Mule HTTP Listener on port `8081`. APIkit uses the RAML 1.0 contract to dispatch the resource and HTTP method to its implementation flow.
-2. **Request capture:** The resource flow captures body, path parameters and query parameters in Mule variables. For example, account operations use account-number variables; payment flows capture sender, beneficiary and amount values.
-3. **DataWeave processing:** DataWeave 2.0 prepares values and response payloads. Depending on the resource, this includes generating identifiers, mapping request fields, calculating a remaining balance or formatting a response.
-4. **Choice-based validation:** Choice processors route the request according to its business conditions. Examples in the implementation include checking an active account, detecting an existing customer/card/loan/salary record, checking available funds, validating a transfer amount and checking OTP status/expiry.
-5. **Snowflake read:** Snowflake SELECT operations load the state needed for the decision. Examples include looking up an account in `BANK_CUSTOMER_DATA`, a beneficiary in `BENEFICIARY_DETAILS`, a card in `CARDS`, or an OTP in `OTP_DETAILS`.
-6. **Persist the outcome:** When the flow's conditions allow the operation, Snowflake INSERT/UPDATE/DELETE processors persist the result. For example, deposit updates the account balance and appends a transaction object; salary creation inserts a `PENDING` salary record; OTP generation inserts a record with an expiry timestamp.
-7. **Response and notifications:** DataWeave maps the selected success or failure branch into JSON. Flows that have notification processors invoke their configured email/SMTP or WhatsApp provider route; notification handling is a side branch, not a prerequisite common to every API.
-8. **Errors:** The shared global error handler handles configured APIkit and processing errors, maps them to an HTTP response and supports diagnostic logging.
+The DDL directory contains table-creation scripts only. It provisions the tables used by the Mule flows; it is not a second runtime service and does not execute automatically when the Mule application starts.
 
-**Important:** The diagram shows the common implementation pattern, not a claim that every endpoint executes every box. Individual flows have their own processor order and branches. The UPI/IMPS/NEFT/RTGS and transfer flows implement application-side validation and Snowflake persistence; they do not by themselves connect to live interbank payment rails. Amazon SNS is shown as an optional integration point where configured, not as a step executed by every request.
+| Table | Role in the integration |
+|---|---|
+| `BANK_CUSTOMER_DATA` | Customer, account, balance and embedded transaction data |
+| `BANK_IFSC_MASTER` | Bank / IFSC reference data |
+| `BENEFICIARY_DETAILS` | Saved beneficiary records |
+| `CARDS` | Card records |
+| `LOAN` | Loan application records |
+| `FIXED_DEPOSIT_DETAILS` | Fixed-deposit records |
+| `RECURRING_DEPOSIT_DETAILS` | Recurring-deposit records |
+| `SALARY_DETAILS` | Salary credit records |
+| `MONEY_TRANSFER` | Money-transfer records |
+| `MONEY_TRANSFER_DETAILS` | Transfer detail records |
+| `OTP_DETAILS` | OTP lifecycle records |
+
+### Request lifecycle
+
+1. A client calls the HTTP Listener; APIkit matches the method and resource against the RAML contract.
+2. The resource flow captures request data and uses DataWeave to normalize values and prepare payloads.
+3. Validation and Choice processors apply the conditions implemented for that operation.
+4. Snowflake reads provide the current state needed by the business decision.
+5. Approved operations persist changes; rejected or missing-record paths build their corresponding responses.
+6. Applicable flows may invoke email, WhatsApp or SNS notification branches. These are not required steps for every endpoint.
+7. The global error handler maps configured failures to structured HTTP responses and diagnostic logs.
+
+**Architecture boundaries:** the diagram represents the shared processing pattern, not a mandatory sequence executed by every endpoint. The DDL files are database setup artifacts, not runtime components. The UPI/IMPS/NEFT/RTGS flows implement application-side logic and do not by themselves provide certified connectivity to live interbank payment networks. The Snowflake database/schema name shown above is the default used in the DDL examples; align it with the actual deployment configuration before execution.
 
 ## 🧰 Technology stack
 
@@ -1147,22 +1255,31 @@ Use Postman or another HTTP client:
 
 Use the RAML examples as a starting point, but always follow the current schema and required query parameters in the API specification.
 
-## ❄️ Snowflake data layer
+## ❄️ Snowflake table definitions
 
-Snowflake is the persistence layer used by the Mule flows. The repository references banking data objects for customers/accounts, cards, OTPs, transfers, deposits, beneficiaries, loans and salary records. Examples of table names used in the flows include:
+The repository stores **Snowflake table-creation DDL only** under [`database/snowflake/`](database/snowflake/). These scripts use `CREATE TABLE IF NOT EXISTS` and document the columns referenced by the current MuleSoft flows.
 
-- `BANK_CUSTOMER_DATA`
-- `BANK_IFSC_MASTER`
-- `CARDS`
-- `OTP_DETAILS`
-- `MONEY_TRANSFER_DETAILS`
-- `BENEFICIARY_DETAILS`
-- `LOAN`
-- `FIXED_DEPOSIT_DETAILS`
-- `RECURRING_DEPOSIT_DETAILS`
-- `SALARY_DETAILS`
+| DDL script | Snowflake table |
+|---|---|
+| [create-account-table.sql](database/snowflake/create-account-table.sql) | `BANK_CUSTOMER_DATA` |
+| [create-ifsc-master-table.sql](database/snowflake/create-ifsc-master-table.sql) | `BANK_IFSC_MASTER` |
+| [create-beneficiary-table.sql](database/snowflake/create-beneficiary-table.sql) | `BENEFICIARY_DETAILS` |
+| [create-card-table.sql](database/snowflake/create-card-table.sql) | `CARDS` |
+| [create-loan-table.sql](database/snowflake/create-loan-table.sql) | `LOAN` |
+| [create-fixed-deposit-table.sql](database/snowflake/create-fixed-deposit-table.sql) | `FIXED_DEPOSIT_DETAILS` |
+| [create-recurring-deposit-table.sql](database/snowflake/create-recurring-deposit-table.sql) | `RECURRING_DEPOSIT_DETAILS` |
+| [create-salary-table.sql](database/snowflake/create-salary-table.sql) | `SALARY_DETAILS` |
+| [create-money-transfer-table.sql](database/snowflake/create-money-transfer-table.sql) | `MONEY_TRANSFER` |
+| [create-money-transfer-details-table.sql](database/snowflake/create-money-transfer-details-table.sql) | `MONEY_TRANSFER_DETAILS` |
+| [create-otp-table.sql](database/snowflake/create-otp-table.sql) | `OTP_DETAILS` |
 
-The exact SQL, column names and required objects are defined by the Mule XML flows. Before testing, ensure the configured Snowflake role has the required warehouse, database, schema and table privileges, and that the database objects match the SQL used by the application.
+**Important schema notes**
+
+- Cash deposits, withdrawals and transaction history are currently represented through the `TRANSACTIONS` array and balance fields in `BANK_CUSTOMER_DATA`; the inspected flows do not insert those operations into a separate deposit/transaction table.
+- Run these scripts in a development Snowflake schema and validate column types/defaults against your actual account before production use. `CREATE TABLE IF NOT EXISTS` does not alter an existing table.
+- The IFSC master table requires authoritative reference data to be loaded separately.
+- Card CVV and OTP values are sensitive. These demonstration schemas must not be treated as production-grade PCI or authentication storage. Use compliant tokenization/secure verification patterns before real customer use.
+- The Mule XML files remain the runtime source of truth. These DDL files define database objects; they do not change or deploy Mule flow behavior.
 
 ## 🔐 Security and responsible use
 
@@ -1212,14 +1329,38 @@ These are roadmap ideas, not claims that every item is already implemented.
 
 The emphasis is not only on exposing endpoints — it is on connecting complete customer journeys and understanding how data and decisions move across services.
 
+## 🤝 Contributing
+
+Contributions that improve API quality, integration reliability, documentation and developer experience are welcome.
+
+Before opening a pull request:
+
+1. Read [CONTRIBUTING.md](CONTRIBUTING.md) and follow the project workflow.
+2. Open an issue first for substantial changes so the scope can be discussed.
+3. Keep changes focused and compatible with the existing MuleSoft API contract.
+4. Update RAML examples and documentation whenever request or response contracts change.
+5. Add or update MUnit tests for changed flows where practical.
+6. Run the Maven validation/build steps available in your environment and include the result in the pull request.
+7. Never commit credentials, tokens, private keys, real customer records or production configuration.
+
+By submitting a contribution, you agree that your contribution is provided under the repository's Apache License 2.0.
+
+## 🔐 Security disclosures
+
+Please do not report vulnerabilities in public issues. Contact the repository maintainer privately through the contact options on the [GitHub profile](https://github.com/Narsing-s) and include reproduction steps without exposing real customer data or active credentials.
+
+Use synthetic data for development and testing. Before sharing or deploying this project, review local configuration files and Git history for secrets. If a credential has been committed, revoke or rotate it; deleting it from the latest file alone does not invalidate the exposed credential.
+
 ## 📄 License
 
-This repository includes a [LICENSE](LICENSE) file. Refer to it for the applicable terms.
+This project is licensed under the **Apache License, Version 2.0**. You may use, modify and distribute the project subject to the license terms.
+
+See the [LICENSE](LICENSE) file for the complete license text and [NOTICE](NOTICE) if one is provided.
 
 ---
 
 <p align="center">
   <strong>Built to connect banking services. Designed around complete customer journeys.</strong>
   <br/>
-  <sub>Universal Banking — All Services API · MuleSoft · Snowflake</sub>
+  <sub>Universal Banking — All Services API · MuleSoft · Snowflake · Apache-2.0</sub>
 </p>

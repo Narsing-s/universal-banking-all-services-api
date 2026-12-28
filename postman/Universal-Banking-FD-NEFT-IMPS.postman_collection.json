@@ -1,0 +1,205 @@
+{
+  "info": {
+    "name": "Universal Banking - FD, NEFT & IMPS",
+    "description": "Postman requests for Fixed Deposit creation/listing and NEFT/IMPS transfers plus transfer history. Paths and request payloads follow the repository RAML and Mule flows. Set baseUrl to the deployed SAPI base URL. Use valid test accounts; payment and FD requests change account balances.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://universal-banking-all-services-sapi-ltsmo3.5sc6y6-2.usa-e2.cloudhub.io",
+      "type": "string"
+    },
+    {
+      "key": "accountNumber",
+      "value": "REPLACE_WITH_SOURCE_ACCOUNT",
+      "type": "string"
+    },
+    {
+      "key": "beneficiaryAccount",
+      "value": "REPLACE_WITH_BENEFICIARY_ACCOUNT",
+      "type": "string"
+    },
+    {
+      "key": "beneficiaryName",
+      "value": "Test Beneficiary",
+      "type": "string"
+    },
+    {
+      "key": "ifscCode",
+      "value": "SBIN0001234",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Fixed Deposits",
+      "item": [
+        {
+          "name": "Create Fixed Deposit",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountNumber\": \"{{accountNumber}}\",\n  \"amount\": 10000,\n  \"tenureMonths\": 12,\n  \"interestPayout\": \"MATURITY\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/fixed-deposits",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "fixed-deposits"
+              ]
+            },
+            "description": "Creates an FD and debits the source account balance. Use an active account with sufficient funds."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Fixed Deposits by Account",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/fixed-deposits?accountNumber={{accountNumber}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "fixed-deposits"
+              ],
+              "query": [
+                {
+                  "key": "accountNumber",
+                  "value": "{{accountNumber}}"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "NEFT & IMPS Payments",
+      "item": [
+        {
+          "name": "Create NEFT Transfer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fromAccount\": \"{{accountNumber}}\",\n  \"beneficiaryAccount\": \"{{beneficiaryAccount}}\",\n  \"beneficiaryName\": \"{{beneficiaryName}}\",\n  \"ifscCode\": \"{{ifscCode}}\",\n  \"amount\": 100,\n  \"remarks\": \"Postman NEFT test\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/payments/neft",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments",
+                "neft"
+              ]
+            },
+            "description": "Executes a NEFT payment. It debits the source account and credits the beneficiary; transaction details are stored in MONEY_TRANSFER_DETAILS."
+          },
+          "response": []
+        },
+        {
+          "name": "Create IMPS Transfer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fromAccount\": \"{{accountNumber}}\",\n  \"beneficiaryAccount\": \"{{beneficiaryAccount}}\",\n  \"beneficiaryName\": \"{{beneficiaryName}}\",\n  \"ifscCode\": \"{{ifscCode}}\",\n  \"amount\": 100,\n  \"remarks\": \"Postman IMPS test\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/payments/imps",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments",
+                "imps"
+              ]
+            },
+            "description": "Executes a IMPS payment. It debits the source account and credits the beneficiary; transaction details are stored in MONEY_TRANSFER_DETAILS."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Transfer History",
+      "item": [
+        {
+          "name": "Get Money Transfer History",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/money-transfer?accountNumber={{accountNumber}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "money-transfer"
+              ],
+              "query": [
+                {
+                  "key": "accountNumber",
+                  "value": "{{accountNumber}}"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

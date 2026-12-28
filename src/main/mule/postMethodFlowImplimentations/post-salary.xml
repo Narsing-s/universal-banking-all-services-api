@@ -226,7 +226,9 @@ WHERE SALARYID=:SALARYID;]]></snowflake:sql>
 							<route>
 								<logger level="INFO" doc:name="Before salary credit send to whatsapp to respective user" doc:id="4bd98df9-e71a-4b62-8cb2-88e5499c48d0" message="=========Before salary credit send to whatsapp to respective user========" />
 								<try doc:name="Try" doc:id="5c07cf37-25cb-4ad1-bbe6-f2fe14b907d7">
-									<http:request method="POST" doc:name="Request send to whatsapp assistant" doc:id="20b2ba0a-f65e-4305-8afe-28983e3e6397" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" sendCorrelationId="ALWAYS">
+									<choice doc:name="UltraMsg optional">
+									  <when expression="#[!isEmpty(p('ultramsg.token'))]">
+									    <http:request method="POST" doc:name="Request send to whatsapp assistant" doc:id="20b2ba0a-f65e-4305-8afe-28983e3e6397" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" sendCorrelationId="ALWAYS">
 										<http:body><![CDATA[#[%dw 2.0
 output application/x-www-form-urlencoded
 ---
@@ -272,6 +274,11 @@ output application/x-www-form-urlencoded
 	token : "s4gyjlv0audzesjd"
 }]]]></http:query-params>
 									</http:request>
+									  </when>
+									  <otherwise>
+									    <logger level="INFO" doc:name="UltraMsg optional skipped" message="UltraMsg notification skipped because ultramsg.token is not configured." />
+									  </otherwise>
+									</choice>
 									<set-variable value="SENT" doc:name="whatsappStatus" doc:id="1cd0aca6-fcac-4428-902a-8124cb759883" variableName="whatsappStatus" />
 									<set-variable value="null" doc:name="whatsappError" doc:id="0b8debcd-1e58-4923-afd8-17ba03fe1ccc" variableName="whatsappError" />
 									<error-handler>

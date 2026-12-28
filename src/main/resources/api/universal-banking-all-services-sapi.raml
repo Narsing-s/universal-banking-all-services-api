@@ -485,6 +485,14 @@ types:
 /accounts:
 
   post:
+    description: Create a bank account. Repeated submissions for the same Aadhaar number, bank, mobile number and email are detected using existing customer columns.
+    headers:
+      Idempotency-Key:
+        type: string
+        required: false
+        minLength: 8
+        maxLength: 128
+        description: Optional compatibility header. Duplicate application detection uses existing customer details in the database.
     queryParameters:
       aadhaarNumber:
         type: string
@@ -539,6 +547,13 @@ DCCBS
             type: MessageResponse
             example:
               message: "Invalid request data"
+      409:
+        description: This Idempotency-Key has already been used.
+        body:
+          application/json:
+            type: MessageResponse
+            example:
+              message: "Duplicate account creation request"
 
   get:
     queryParameters:

@@ -14,7 +14,7 @@
 		<project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
 		<app.runtime>4.9.0</app.runtime>
-		<mule.maven.plugin.version>4.3.0</mule.maven.plugin.version>
+		<mule.maven.plugin.version>4.10.5</mule.maven.plugin.version>
 	</properties>
 
 	<build>
@@ -36,6 +36,20 @@
 							<artifactId>snowflake-jdbc</artifactId>
 						</sharedLibrary>
 					</sharedLibraries>
+					<cloudhub2Deployment>
+						<uri>https://anypoint.mulesoft.com</uri>
+						<provider>MC</provider>
+						<environment>${anypoint.environment}</environment>
+						<target>${cloudhub2.target}</target>
+						<muleVersion>${cloudhub2.muleVersion}</muleVersion>
+						<applicationName>${cloudhub2.applicationName}</applicationName>
+						<replicas>${cloudhub2.replicas}</replicas>
+						<vCores>${cloudhub2.vCores}</vCores>
+						<businessGroupId>${anypoint.businessGroupId}</businessGroupId>
+						<connectedAppClientId>${anypoint.connectedApp.clientId}</connectedAppClientId>
+						<connectedAppClientSecret>${anypoint.connectedApp.clientSecret}</connectedAppClientSecret>
+						<connectedAppGrantType>client_credentials</connectedAppGrantType>
+					</cloudhub2Deployment>
 				</configuration>
 			</plugin>
 		</plugins>
@@ -104,6 +118,12 @@
 			<url>https://repository.mulesoft.org/releases/</url>
 			<layout>default</layout>
 		</repository>
+		<repository>
+			<id>jitpack.io</id>
+			<name>JitPack</name>
+			<url>https://jitpack.io</url>
+			<layout>default</layout>
+		</repository>
 	</repositories>
 
 	<pluginRepositories>
@@ -117,5 +137,12 @@
 			</snapshots>
 		</pluginRepository>
 	</pluginRepositories>
+	<distributionManagement>
+		<repository>
+			<id>anypoint-exchange-v3</id>
+			<name>Anypoint Exchange</name>
+			<url>https://maven.anypoint.mulesoft.com/api/v3/organizations/${env.ANYPOINT_ORG_ID}/maven</url>
+		</repository>
+	</distributionManagement>
 
 </project>

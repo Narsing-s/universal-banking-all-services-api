@@ -12,6 +12,7 @@ http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/
 	
 	<flow name="post:\payments\upi:application\json:universal-banking-all-services-sapi-config">
         <logger level="INFO" message="===== Start UPI money transfer=====" doc:name="Start UPI money transfer"/>
+        <set-variable variableName="upiTransferVerified" value="#[false]" doc:name="Initialize UPI verification status"/>
 		<set-variable value="#[payload.fromAccount]" doc:name="fromAccount" doc:id="b136e94e-55fe-4888-81af-2f24176709ec" variableName="fromAccount" />
 		<set-variable value="#[payload.amount]" doc:name="amount" doc:id="b6b810f3-d8fd-4221-9eff-0806c8a32a6c" variableName="amount" />
 		<choice doc:name="Validate Amount" doc:id="4282d6bc-ff0a-4592-8549-2db3b952bc04" >
@@ -31,7 +32,7 @@ output application/json
 			<otherwise>
 				<logger level="INFO" doc:name="Valid amount" doc:id="633d22b7-a5d3-4aa9-9afa-18e5949a53ad" message="=========Valid amount============="/>
 				<set-variable value="#[payload.upiId]" doc:name="upiId" doc:id="c3b5fa81-8229-45f8-9b5c-90fb08e1bc3e" variableName="upiId" />
-				<set-variable value="#[payload.remarks as String]" doc:name="remarks" doc:id="2a4765e5-201c-4776-a9a7-a6b89db6a143" variableName="remarks" />
+				<set-variable value="#[(payload.remarks default '') as String]" doc:name="remarks" doc:id="2a4765e5-201c-4776-a9a7-a6b89db6a143" variableName="remarks" />
 				<set-variable value="#['TXN' ++ (now() as String {format:'yyyyMMddHHmmssSSS'})]" doc:name="transactionId" doc:id="fbecf914-350c-4f27-b22c-cc8e2e65ac9d" variableName="transactionId" />
 				<snowflake:select doc:name="retrive balance of customer by accountNumber" doc:id="155b4966-be2f-449f-be79-e3418e3ffd51" config-ref="Snowflake_Config">
 			<snowflake:sql><![CDATA[SELECT ACCOUNTNUMBER,
@@ -87,6 +88,7 @@ output application/json
        FULLNAME,
        EMAIL,
        MOBILENUMBER,
+       BALANCE,
        STATUS,
        IFSC_CODE
 FROM BANK_CUSTOMER_DATA
@@ -112,6 +114,7 @@ output application/json
 					<otherwise>
 						<set-variable value="#[payload[0].STATUS]" doc:name="beneficiaryStatus" doc:id="9bf67138-bc3a-43f2-9aa4-a7b0d954bb6b" variableName="beneficiaryStatus"/>
 										<set-variable value="#[payload[0].ACCOUNTNUMBER]" doc:name="beneficiaryAccount" doc:id="41867752-3d81-4d21-b9da-b5cc3c6ba0c8" variableName="beneficiaryAccount" />
+						<set-variable value="#[(payload[0].BALANCE default 0) as Number]" doc:name="receiverBalanceBefore" variableName="receiverBalanceBefore" />
 										<choice doc:name="Validate Self Transfer" doc:id="13889b4d-b54e-43b9-82bb-a506f15f90c0">
 											<when expression="#[vars.fromAccount == vars.beneficiaryAccount]">
 												<ee:transform doc:name="Transform Message" doc:id="a88e34bc-9364-471f-866b-ffa86cff9227" >
@@ -149,7 +152,11 @@ output application/json
 														<set-variable value="#[payload[0].ACCOUNTNUMBER as String]" doc:name="receiverAccount" doc:id="4c191cd8-be0a-485f-8492-f463e999c923" variableName="receiverAccount" />
 														<set-variable doc:name="receiverMobile" doc:id="c341487f-0b35-4a8e-9dd5-13b8a436bf5f" variableName="receiverMobile" value="#[payload[0].MOBILENUMBER as String]" />
 														<logger level="INFO" doc:name="Check Balance" doc:id="22f85678-9e26-4ad2-92ca-fe327daa41fd" message="===========Check Balance=============" />
+ feature/banking-operations-frontend
 								<logger level="INFO" doc:name="UPI source balance decision" doc:id="d9d36f70-8c9b-4d1a-9a87-2c42d29ac123" message="UPI source balance check | account=#[vars.fromAccount] | available=#[vars.sourceBalance default 0] | requested=#[vars.amount default 0]" />
+=======
+                                <logger level="INFO" doc:name="UPI source balance decision" message="#['UPI source balance check | account=' ++ (vars.fromAccount as String) ++ ' | available=' ++ ((vars.sourceBalance default 0) as String) ++ ' | requested=' ++ ((vars.amount default 0) as String)]"/>
+ main
 														<choice doc:name="Choice" doc:id="f3f3df30-5051-44ee-8b27-a006fae8595b">
 							<when expression="#[vars.sourceBalance &lt; vars.amount]">
 								<ee:transform doc:name="insufficient balance" doc:id="0af4c6c9-366f-4616-8b5f-6af8f0ea2957">
@@ -176,6 +183,7 @@ AND DATE(TRANSACTIONDATE) = CURRENT_DATE()]]></snowflake:sql>
 }]]]></snowflake:input-parameters>
 								</snowflake:select>
 																<set-variable value="#[(payload[0].TOTAL_AMOUNT default 0) as Number]" doc:name="dailyTransferred" doc:id="430ea6f8-b569-443f-a564-f11b896a5e00" variableName="dailyTransferred" />
+                                        <logger level="INFO" doc:name="UPI daily limit decision" message="#['UPI daily limit check | account=' ++ (vars.fromAccount as String) ++ ' | alreadyTransferred=' ++ ((vars.dailyTransferred default 0) as String) ++ ' | requested=' ++ ((vars.amount default 0) as String) ++ ' | limit=100000]'"/>
 																<choice doc:name="Daily Limit Validation" doc:id="854cfba1-9f7e-47bd-a48b-83c6c333eb25">
 									<when expression="#[(vars.dailyTransferred + vars.amount) &gt; 100000]">
 										<ee:transform doc:name="daily transfer limit reached" doc:id="427b550f-fdb2-421f-82b3-0eb619337e5b">
@@ -199,6 +207,7 @@ WHERE TRANSACTIONID = :TRANSACTIONID]]></snowflake:sql>
 	"TRANSACTIONID": vars.transactionId
 }]]]></snowflake:input-parameters>
 										</snowflake:select>
+                                                <logger level="INFO" doc:name="UPI duplicate transaction decision" message="#['UPI duplicate check | transactionId=' ++ (vars.transactionId as String) ++ ' | count=' ++ ((payload[0].CNT default 0) as String)]"/>
 																		<choice doc:name="Duplicate Validation" doc:id="a4d5d5dc-03b3-4404-a59b-2524adec34ce">
 											<when expression="#[(payload[0].CNT default 0) &gt; 0]">
 												<ee:transform doc:name="duplicate transaction found" doc:id="a0ce1994-d9ad-4b10-8026-ece4a8285a3e">
@@ -215,9 +224,9 @@ output application/json
 											</when>
 											<otherwise>
 												<logger level="INFO" doc:name="No duplicate transaction entiries not found " doc:id="0a3c3079-2e4f-4580-9496-5be502d35397" message="===========No duplicate transaction entiries not found ==========" />
-																<try doc:name="Try" doc:id="7331728a-758d-4dbc-8f29-237f5dd76abd" transactionalAction="ALWAYS_BEGIN">
+																<try doc:name="Try" doc:id="7331728a-758d-4dbc-8f29-237f5dd76abd">
 																					<logger level="INFO" doc:name="Debit" doc:id="42b16575-cb9f-465b-aaba-e1d12bc77583" message="===========Debit========" />
-																					<snowflake:update doc:name="Update debited amount in database" doc:id="dd270d0b-7e6c-4d2c-911c-d8c6e695918a" config-ref="Snowflake_Config" transactionalAction="ALWAYS_JOIN">
+																					<snowflake:update doc:name="Update debited amount in database" doc:id="dd270d0b-7e6c-4d2c-911c-d8c6e695918a" config-ref="Snowflake_Config" target="debitResult">
 									<snowflake:sql><![CDATA[UPDATE BANK_CUSTOMER_DATA
 SET BALANCE=BALANCE-:AMOUNT
 WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
@@ -226,8 +235,14 @@ WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
 	ACCOUNTNUMBER: vars.fromAccount
 }]]]></snowflake:input-parameters>
 								</snowflake:update>
+                                <logger level="INFO" doc:name="UPI debit affected rows" message="#['UPI debit affected rows: ' ++ ((vars.debitResult.affectedRows default 0) as String)]"/>
+                                <choice doc:name="Validate UPI debit update">
+                                    <when expression="#[(vars.debitResult.affectedRows default 0) as Number != 1]">
+                                        <raise-error type="MULE:EXPRESSION" description="UPI debit did not update exactly one account row."/>
+                                    </when>
+                                </choice>
 																					<logger level="INFO" doc:name="Credit " doc:id="6aa06464-09a5-464c-82ac-75b578a76f16" message="============Credit ===============" />
-																					<snowflake:update doc:name="Update credited amount in database" doc:id="4fc9adf2-997a-42c3-be8f-5bfca67af7c1" config-ref="Snowflake_Config" transactionalAction="ALWAYS_JOIN">
+																					<snowflake:update doc:name="Update credited amount in database" doc:id="4fc9adf2-997a-42c3-be8f-5bfca67af7c1" config-ref="Snowflake_Config" target="creditResult">
 									<snowflake:sql><![CDATA[UPDATE BANK_CUSTOMER_DATA
 SET BALANCE=BALANCE+:AMOUNT
 WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
@@ -236,8 +251,14 @@ WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
 	ACCOUNTNUMBER: vars.beneficiaryAccount
 }]]]></snowflake:input-parameters>
 								</snowflake:update>
+                                <logger level="INFO" doc:name="UPI credit affected rows" message="#['UPI credit affected rows: ' ++ ((vars.creditResult.affectedRows default 0) as String)]"/>
+                                <choice doc:name="Validate UPI beneficiary credit update">
+                                    <when expression="#[(vars.creditResult.affectedRows default 0) as Number != 1]">
+                                        <raise-error type="MULE:EXPRESSION" description="UPI beneficiary credit did not update exactly one account row."/>
+                                    </when>
+                                </choice>
 																					<logger level="INFO" doc:name=" Store Transaction" doc:id="170f2fae-9ed1-4665-aff2-7bc2bfe38ef7" message="=========== Store Transaction=========" />
-																					<snowflake:insert doc:name="Insert transactions history in database" doc:id="dc90dc6c-aead-4e19-bc89-80c39996e5f4" config-ref="Snowflake_Config" transactionalAction="ALWAYS_JOIN">
+																					<snowflake:insert doc:name="Insert transactions history in database" doc:id="dc90dc6c-aead-4e19-bc89-80c39996e5f4" config-ref="Snowflake_Config" target="historyInsertResult">
 									<snowflake:sql><![CDATA[INSERT INTO MONEY_TRANSFER_DETAILS
 (
 TRANSACTIONID,
@@ -277,6 +298,12 @@ CURRENT_TIMESTAMP()
 	IFSC_CODE: vars.IFSC_CODE
 }]]]></snowflake:input-parameters>
 								</snowflake:insert>
+                                <logger level="INFO" doc:name="UPI history insert affected rows" message="#['UPI history insert affected rows: ' ++ ((vars.historyInsertResult.affectedRows default 0) as String)]"/>
+                                <choice doc:name="Validate UPI history insert">
+                                    <when expression="#[(vars.historyInsertResult.affectedRows default 0) as Number != 1]">
+                                        <raise-error type="MULE:EXPRESSION" description="UPI transfer history was not inserted into MONEY_TRANSFER_DETAILS."/>
+                                    </when>
+                                </choice>
 																					<logger level="INFO" doc:name="Success Response" doc:id="ac58dfbd-e47e-4d32-8a51-2778cfe94dc9" message="=============Success Response==============" />
 																					<error-handler >
 																						<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="9c51c2b6-1b3e-4a76-9936-6341d5a4b3a4" type="ANY">
@@ -294,8 +321,27 @@ output application/json
 																						</on-error-propagate>
 																					</error-handler>
 																				</try>
-																<logger level="INFO" doc:name="Before select database" doc:id="89ef8959-897d-4533-8eb4-e1cf28060eb3" message="#[write(payload,'application/json')]" />
-																				<set-variable value="#[vars.beneficiaryName]" doc:name="customerName" doc:id="0326daa9-3a6e-46cf-ab63-0a56f9ce4c94" variableName="customerName" />
+                                <snowflake:select doc:name="Verify committed UPI sender balance" config-ref="Snowflake_Config" target="senderBalanceCheck">
+                                    <snowflake:sql><![CDATA[SELECT BALANCE FROM BANK_CUSTOMER_DATA WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
+                                    <snowflake:input-parameters><![CDATA[#[{ ACCOUNTNUMBER: vars.fromAccount }]]]></snowflake:input-parameters>
+                                </snowflake:select>
+                                <choice doc:name="Verify committed UPI sender debit">
+                                    <when expression="#[isEmpty(vars.senderBalanceCheck) or ((vars.senderBalanceCheck[0].BALANCE as Number) != ((vars.sourceBalance as Number) - (vars.amount as Number)))]">
+                                        <raise-error type="MULE:EXPRESSION" description="UPI sender debit was not confirmed in the committed Snowflake balance."/>
+                                    </when>
+                                </choice>
+                                <snowflake:select doc:name="Verify committed UPI beneficiary balance" config-ref="Snowflake_Config" target="beneficiaryBalanceCheck">
+                                    <snowflake:sql><![CDATA[SELECT BALANCE FROM BANK_CUSTOMER_DATA WHERE ACCOUNTNUMBER=:ACCOUNTNUMBER]]></snowflake:sql>
+                                    <snowflake:input-parameters><![CDATA[#[{ ACCOUNTNUMBER: vars.beneficiaryAccount }]]]></snowflake:input-parameters>
+                                </snowflake:select>
+                                <choice doc:name="Verify committed UPI beneficiary credit">
+                                    <when expression="#[isEmpty(vars.beneficiaryBalanceCheck) or ((vars.beneficiaryBalanceCheck[0].BALANCE as Number) != ((vars.receiverBalanceBefore as Number) + (vars.amount as Number)))]">
+                                        <raise-error type="MULE:EXPRESSION" description="UPI beneficiary credit was not confirmed in the committed Snowflake balance."/>
+                                    </when>
+                                </choice>
+                                <set-variable variableName="upiTransferVerified" value="#[true]" doc:name="Mark UPI transfer verified"/>
+                                <logger level="INFO" doc:name="Before select database" doc:id="89ef8959-897d-4533-8eb4-e1cf28060eb3" message="#[write(payload,'application/json')]" />
+																				<set-variable value="#[vars.receiverName]" doc:name="customerName" doc:id="0326daa9-3a6e-46cf-ab63-0a56f9ce4c94" variableName="customerName" />
 																				<scatter-gather doc:name="Scatter-Gather" doc:id="697b3b2c-08bb-406f-a19b-c6dfe9543b4c">
 									<route>
 										<logger level="INFO" doc:name="Before otp email sending to user" doc:id="3b3b290e-31de-4f3a-85ec-55b0bd5e200b" message="======Before email sending to user========" />
@@ -353,7 +399,9 @@ output application/json
 										<logger level="INFO" doc:name="Before upi payment detailes send to whatsapp to respective user" doc:id="d8a6ff2e-5433-4d92-a858-3dc96c95cef5" message="=========Before upi payment detailes send to whatsapp to respective user========" />
 										<try doc:name="Try" doc:id="2d1aae6d-12ed-4015-96c9-19dd6032cbfa">
 											<logger level="INFO" doc:name="Logger" doc:id="4c4a709f-9fa2-4014-b8d6-3e30770770a1" message="'Payload = #[write(payload,&quot;application/json&quot;)]'" />
-																							<http:request method="POST" doc:name="Request send to whatsapp assistant" doc:id="705eb6b0-d11a-427a-88c8-eac36eeec9e8" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" sendCorrelationId="ALWAYS">
+																							<choice doc:name="UltraMsg optional">
+																							  <when expression="#[!isEmpty(p('ultramsg.token'))]">
+																							    <http:request method="POST" doc:name="Request send to whatsapp assistant" doc:id="705eb6b0-d11a-427a-88c8-eac36eeec9e8" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" sendCorrelationId="ALWAYS">
 												<http:body><![CDATA[#[%dw 2.0
 output application/x-www-form-urlencoded
 ---
@@ -410,12 +458,13 @@ output application/x-www-form-urlencoded
 
         "Thank you for banking with Real Bank. 🏦"
 }]]]></http:body>
-												<http:query-params><![CDATA[#[output application/json
----
-{
-	token : "s4gyjlv0audzesjd"
-}]]]></http:query-params>
+												
 											</http:request>
+																							  </when>
+																							  <otherwise>
+																							    <logger level="INFO" doc:name="UltraMsg skipped" message="UltraMsg notification skipped because ultramsg.token is not configured." />
+																							  </otherwise>
+																							</choice>
 																							<set-variable value="SENT" doc:name="whatsappStatus" doc:id="635b23ce-e342-44cb-bfea-0d653276e9aa" variableName="whatsappStatus" />
 											<set-variable value="null" doc:name="whatsappError" doc:id="bcb49de2-aea7-4c4c-b08c-3535ef39e2a6" variableName="whatsappError" />
 											<error-handler>
@@ -431,7 +480,9 @@ output application/x-www-form-urlencoded
 																						<logger level="INFO" doc:name="before upi payment sends to the senders whatsapp" doc:id="cfef0a46-1f74-4867-bbaa-07c14bef1ef4" message="===========before upi payment sends to the senders whatsapp==========="/>
 																						<try doc:name="Try" doc:id="1d1a6067-6f79-400b-bf81-1da10e410484" >
 																							<logger level="INFO" doc:name="Logger" doc:id="351ee81b-1ba5-4b1b-b3a1-2502121ade34" message="'Payload = #[write(payload,&quot;application/json&quot;)]'" />
-																							<http:request method="POST" doc:name="Request send to whatsapp assistant" doc:id="28789a15-465d-41d1-ab9e-8bf428b3e296" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" sendCorrelationId="ALWAYS" >
+																							<choice doc:name="UltraMsg optional">
+																							  <when expression="#[!isEmpty(p('ultramsg.token'))]">
+																							    <http:request method="POST" doc:name="Request send to whatsapp assistant" doc:id="28789a15-465d-41d1-ab9e-8bf428b3e296" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" sendCorrelationId="ALWAYS" >
 																								<http:body ><![CDATA[#[%dw 2.0
 output application/x-www-form-urlencoded
 ---
@@ -486,12 +537,13 @@ output application/x-www-form-urlencoded
 
         "Thank you for banking with Real Bank. 🏦"
 }]]]></http:body>
-																								<http:query-params ><![CDATA[#[output application/json
----
-{
-	token : "s4gyjlv0audzesjd"
-}]]]></http:query-params>
+																								
 																							</http:request>
+																							  </when>
+																							  <otherwise>
+																							    <logger level="INFO" doc:name="UltraMsg skipped" message="UltraMsg notification skipped because ultramsg.token is not configured." />
+																							  </otherwise>
+																							</choice>
 																							<set-variable value="SENT" doc:name="whatsappStatus" doc:id="987593e5-6bfd-4838-8a76-ca9ba503c0fe" variableName="whatsappStatus" />
 																							<set-variable value="null" doc:name="whatsappError" doc:id="73f738ad-1e45-41d4-b268-699ab287bbb3" variableName="whatsappError" />
 																							<error-handler >
@@ -560,7 +612,9 @@ output application/x-www-form-urlencoded
 										</choice>
 									</otherwise>
 								</choice>
-								<ee:transform doc:name="output" doc:id="ebeacfce-8c06-48da-996e-4d586e13d336">
+								<choice doc:name="Return success only after verified UPI balance updates">
+                                    <when expression="#[vars.upiTransferVerified default false]">
+                                <ee:transform doc:name="output" doc:id="ebeacfce-8c06-48da-996e-4d586e13d336">
 									<ee:message>
 										<ee:set-payload><![CDATA[%dw 2.0
 output application/json
@@ -596,6 +650,23 @@ output application/json
 }]]></ee:set-payload>
 									</ee:message>
 								</ee:transform>
+                                    </when>
+                                    <otherwise>
+                                        <ee:transform doc:name="Return failed UPI response when transfer was not verified">
+                                            <ee:message>
+                                                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var currentPayload = payload default {}
+---
+if ((currentPayload.status default "") == "FAILED") currentPayload
+else {
+    status: "FAILED",
+    message: payload.message default "UPI transfer was not executed or balance verification did not complete. No successful payment is being reported."
+}]]></ee:set-payload>
+                                            </ee:message>
+                                        </ee:transform>
+                                    </otherwise>
+                                </choice>
 								<logger level="INFO" doc:name="End UPI money transfer" doc:id="31078c6c-117a-4128-a6ef-02fbfb39ae50" message='===== End UPI money transfer====="' />
 							
 </otherwise>

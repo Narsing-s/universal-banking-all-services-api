@@ -112,7 +112,9 @@ var adhar = (customer.AADHAARNUMBER default "") as String
 							</ee:message>
 						</ee:transform>
 						<logger level="INFO" doc:name="payload" doc:id="47c0d41d-2140-44e0-a0fd-5f65510cf0b3" message="#[write(payload,'application/json')]" />
-						<http:request method="${http.requester.method}" doc:name="Request send to whatsapp assistant" doc:id="18c702ed-e751-485e-96a1-e4615a06af30" config-ref="HTTP_Request_configuration" path="${http.requester.path}" >
+						<choice doc:name="UltraMsg optional">
+						  <when expression="#[!isEmpty(p('ultramsg.token'))]">
+						    <http:request method="${http.requester.method}" doc:name="Request send to whatsapp assistant" doc:id="18c702ed-e751-485e-96a1-e4615a06af30" config-ref="HTTP_Request_configuration" path="${http.requester.path}" >
 							<http:body ><![CDATA[#[%dw 2.0
 output application/x-www-form-urlencoded
 ---
@@ -140,6 +142,11 @@ output application/x-www-form-urlencoded
 	token : "s4gyjlv0audzesjd"
 }]]]></http:query-params>
 						</http:request>
+						  </when>
+						  <otherwise>
+						    <logger level="INFO" doc:name="UltraMsg optional skipped" message="UltraMsg notification skipped because ultramsg.token is not configured." />
+						  </otherwise>
+						</choice>
 						<logger level="INFO" doc:name="UltraMsg Response" doc:id="c211266b-b516-4b41-8623-8895d31b6fe4" message="#[write(payload,'application/json')]" />
 					
 </otherwise>
@@ -249,7 +256,9 @@ var email = (customer.EMAIL default "") as String
 }]]></ee:set-payload>
 							</ee:message>
 						</ee:transform>
-						<http:request method="${http.requester.method}" doc:name="Request send to whatsapp assistant" doc:id="57c89547-4d94-4c9c-a89d-c46664b4f5af" config-ref="HTTP_Request_configuration" path="${http.requester.path}" >
+						<choice doc:name="UltraMsg optional">
+						  <when expression="#[!isEmpty(p('ultramsg.token'))]">
+						    <http:request method="${http.requester.method}" doc:name="Request send to whatsapp assistant" doc:id="57c89547-4d94-4c9c-a89d-c46664b4f5af" config-ref="HTTP_Request_configuration" path="${http.requester.path}" >
 							<http:body ><![CDATA[#[%dw 2.0
 output application/x-www-form-urlencoded
 
@@ -292,6 +301,11 @@ var txns =
 	token : "s4gyjlv0audzesjd"
 }]]]></http:query-params>
 						</http:request>
+						  </when>
+						  <otherwise>
+						    <logger level="INFO" doc:name="UltraMsg optional skipped" message="UltraMsg notification skipped because ultramsg.token is not configured." />
+						  </otherwise>
+						</choice>
 						<logger level="INFO" doc:name="UltraMsg Response" doc:id="8efe91cb-1003-44ec-a308-6a0f0cf1f9a6" message="#[write(payload,'application/json')]" />
 					
 </otherwise>
@@ -335,7 +349,9 @@ WHERE MOBILENUMBER = :mobileNumber;]]></snowflake:sql>
 }]]]></snowflake:input-parameters>
 						</snowflake:select>
 						<logger level="INFO" doc:name="after retrive data the output of data base is array transform into json" doc:id="2fd91d5e-9fa6-4e79-866c-79858ab5577e" message="#[write(payload,'application/json')]" />
-						<http:request method="${http.requester.method}" doc:name="Request send to whatsapp assistant" doc:id="72113994-f0d2-469a-a3cd-8cf9ddcb4196" config-ref="HTTP_Request_configuration" path="${http.requester.path}" >
+						<choice doc:name="UltraMsg optional">
+						  <when expression="#[!isEmpty(p('ultramsg.token'))]">
+						    <http:request method="${http.requester.method}" doc:name="Request send to whatsapp assistant" doc:id="72113994-f0d2-469a-a3cd-8cf9ddcb4196" config-ref="HTTP_Request_configuration" path="${http.requester.path}" >
 							<http:body ><![CDATA[#[%dw 2.0
 output application/x-www-form-urlencoded
 
@@ -368,6 +384,11 @@ var balance = payload.BALANCE[0] default "N/A"
 	token : "s4gyjlv0audzesjd"
 }]]]></http:query-params>
 						</http:request>
+						  </when>
+						  <otherwise>
+						    <logger level="INFO" doc:name="UltraMsg optional skipped" message="UltraMsg notification skipped because ultramsg.token is not configured." />
+						  </otherwise>
+						</choice>
 						<logger level="INFO" doc:name="after request from ultrmesg soap response" doc:id="5ffcf54b-ee3f-494c-aee7-c4ed00ec111c" message="========after request from ultrmesg soap response======="/>
 					
 </otherwise>

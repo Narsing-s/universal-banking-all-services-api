@@ -182,7 +182,9 @@ WHERE ACCOUNTNUMBER = :accountNumber]]></snowflake:sql>
 						<logger level="INFO" doc:name="Before salary credit send to whatsapp to respective user" doc:id="26c19803-7b31-4e0d-a5c8-2b5283feb097" message="=========Before salary credit send to whatsapp to respective user========" />
 						<try doc:name="Try" doc:id="53a61459-026f-4921-a4a6-e2e8777bd660">
 							<logger level="INFO" doc:name="Logger" doc:id="68fb8c68-d602-409c-8a63-c00a1fe306b8" message="'Payload = #[write(payload,&quot;application/json&quot;)]'" />
-							<http:request method="POST" doc:name="Request send to whatsapp assistant" doc:id="c91fc68e-7685-4103-ae46-d7097fb648dc" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" sendCorrelationId="ALWAYS">
+							<choice doc:name="UltraMsg optional">
+							  <when expression="#[!isEmpty(p('ultramsg.token'))]">
+							    <http:request method="POST" doc:name="Request send to whatsapp assistant" doc:id="c91fc68e-7685-4103-ae46-d7097fb648dc" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" sendCorrelationId="ALWAYS">
 								<http:body><![CDATA[#[%dw 2.0
 output application/x-www-form-urlencoded
 ---
@@ -199,12 +201,13 @@ output application/x-www-form-urlencoded
         "Your card will be delivered within 5-7 working days.\n\n" ++
         "Thank you for banking with Real Bank. 😊"
 }]]]></http:body>
-								<http:query-params><![CDATA[#[output application/json
----
-{
-	token : "s4gyjlv0audzesjd"
-}]]]></http:query-params>
+								
 							</http:request>
+							  </when>
+							  <otherwise>
+							    <logger level="INFO" doc:name="UltraMsg skipped" message="UltraMsg notification skipped because ultramsg.token is not configured." />
+							  </otherwise>
+							</choice>
 							<set-variable value="SENT" doc:name="whatsappStatus" doc:id="4474d369-b416-4083-a4e2-dcaf1286863e" variableName="whatsappStatus" />
 							<set-variable value="null" doc:name="whatsappError" doc:id="fbd31bef-25a5-4bb5-b815-23c47b95edd8" variableName="whatsappError" />
 							<error-handler>

@@ -169,7 +169,9 @@ output application/java
 						<logger level="INFO" doc:name="Before salary credit send to whatsapp to respective user" doc:id="22a35deb-a065-4c93-808a-defbe11f08f8" message="=========Before salary credit send to whatsapp to respective user========" />
 						<try doc:name="Try" doc:id="4a3c88ca-4639-4bce-9e5b-94a5ca41eeb3">
 							<logger level="INFO" doc:name="Logger" doc:id="ea2e43a2-3ce7-4c16-8bc7-f9924fd88f97" message="'Payload = #[write(payload,&quot;application/json&quot;)]'"/>
-							<http:request method="POST" doc:name="Request send to whatsapp assistant" doc:id="ff3a5d31-282b-4931-b625-0894d35a6998" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" sendCorrelationId="ALWAYS">
+							<choice doc:name="UltraMsg optional">
+							  <when expression="#[!isEmpty(p('ultramsg.token'))]">
+							    <http:request method="POST" doc:name="Request send to whatsapp assistant" doc:id="ff3a5d31-282b-4931-b625-0894d35a6998" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat" sendCorrelationId="ALWAYS">
 								<http:body><![CDATA[#[%dw 2.0
 output application/x-www-form-urlencoded
 ---
@@ -236,6 +238,11 @@ output application/x-www-form-urlencoded
 	token : "s4gyjlv0audzesjd"
 }]]]></http:query-params>
 							</http:request>
+							  </when>
+							  <otherwise>
+							    <logger level="INFO" doc:name="UltraMsg optional skipped" message="UltraMsg notification skipped because ultramsg.token is not configured." />
+							  </otherwise>
+							</choice>
 							<set-variable value="SENT" doc:name="whatsappStatus" doc:id="fd6ee28d-0beb-45fa-a5a2-a380b3cabc8d" variableName="whatsappStatus" />
 							<set-variable value="null" doc:name="whatsappError" doc:id="f9d4cb96-c1b8-4753-a18a-b81918f7404e" variableName="whatsappError" />
 							<error-handler>

@@ -74,7 +74,9 @@ WHERE ACCOUNTNUMBER = :accountNumber;]]></snowflake:sql>
 						<scatter-gather doc:name="Scatter-Gather" doc:id="6b900cb3-974d-4c86-bafe-8b31e0f7f9d2">
 							<route>
 								<logger level="INFO" doc:name="Before Ultramsg service" doc:id="f6a4b26f-a7ec-47f4-ab1d-ea6220ca586e" message="===========Before Ultramsg service===========" />
-								<http:request method="POST" doc:name="Request send to the ultramsg services to send message to the respective users " doc:id="08301dd5-acb4-438b-a810-60e4b004ec14" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat">
+								<choice doc:name="UltraMsg optional">
+								  <when expression="#[!isEmpty(p('ultramsg.token'))]">
+								    <http:request method="POST" doc:name="Request send to the ultramsg services to send message to the respective users " doc:id="08301dd5-acb4-438b-a810-60e4b004ec14" config-ref="HTTP_Request_configuration" path="/instance184029/messages/chat">
 									<http:body><![CDATA[#[%dw 2.0
 output application/x-www-form-urlencoded
 ---
@@ -105,37 +107,58 @@ output application/x-www-form-urlencoded
 	token : "s4gyjlv0audzesjd"
 }]]]></http:query-params>
 								</http:request>
+								  </when>
+								  <otherwise>
+								    <logger level="INFO" doc:name="UltraMsg optional skipped" message="UltraMsg notification skipped because ultramsg.token is not configured." />
+								  </otherwise>
+								</choice>
 								<logger level="INFO" doc:name="UltraMsg Response" doc:id="1be32669-b12c-4596-9199-4449edd04c37" message="#[write(payload,'application/json')]" />
 							</route>
 							<route>
 								<logger level="INFO" doc:name="Before AWS SNS connector" doc:id="ce8b2309-bb35-4d2f-b346-23c832d2e082" message="=============Before AWS SNS connector==========" />
-								<sns:publish doc:name="Publish the request mesg into sns services and sent to the respective users" doc:id="22ffd777-9efa-46de-b046-ea89c5ab877d" config-ref="Amazon_SNS_configuration" phoneNumber='#["+91" ++ vars.mobileNumber]'>
-									<sns:message><![CDATA[#[%dw 2.0
-output application/java
-
----
-"🏦 " ++ (vars.inputpayload.BANKNAME[0] default "Real Bank") ++ "\n\n" ++
-"✅ DEPOSIT SUCCESSFUL\n\n" ++
-"Dear " ++ (vars.inputpayload.FULLNAME[0] default "Customer") ++ ",\n\n" ++
-"Your deposit transaction has been completed successfully.\n\n" ++
-"Transaction Details\n" ++
-"------------------------------\n" ++
-"Account Number : " ++ ((vars.dbAccount[0].ACCOUNTNUMBER default vars.accountNumber) as String) ++ "\n" ++
-"Transaction ID : " ++ (vars.transactionId as String) ++ "\n" ++
-"Amount Credited : ₹" ++ ((vars.amount default 0) as String) ++ "\n" ++
-"Available Balance : ₹" ++ ((vars.db.BALANCE[0] default 0) as String) ++ "\n" ++
-"Date & Time : " ++ ((now()) as String {format:"dd-MMM-yyyy hh:mm a"}) ++ "\n" ++
-"Status : SUCCESS\n\n" ++
-"Thank you for banking with " ++ (vars.inputpayload.BANKNAME[0] default "Real Bank") ++ ".\n\n" ++
-"Security Tip: Never share your OTP, ATM PIN or CVV with anyone.\n\n" ++
-"Regards,\n" ++
-"Customer Relationship Team\n" ++
-(vars.inputpayload.BANKNAME[0] default "Real Bank")]]]></sns:message>
-								</sns:publish>
+								<choice doc:name="AWS SNS notification enabled only when configured">
+									<when expression="#[p('aws.accessKeyId') != 'DISABLED' and p('aws.secretAccessKey') != 'DISABLED']">
+										<choice doc:name="AWS SNS optional">
+										  <when expression="#[p('aws.accessKeyId') != 'DISABLED' and p('aws.secretAccessKey') != 'DISABLED']">
+										    <sns:publish doc:name="Publish the request mesg into sns services and sent to the respective users" doc:id="22ffd777-9efa-46de-b046-ea89c5ab877d" config-ref="Amazon_SNS_configuration" phoneNumber='#["+91" ++ vars.mobileNumber]'>
+										<sns:message><![CDATA[#[%dw 2.0
+										output application/java
+										
+										---
+										"🏦 " ++ (vars.inputpayload.BANKNAME[0] default "Real Bank") ++ "\n\n" ++
+										"✅ DEPOSIT SUCCESSFUL\n\n" ++
+										"Dear " ++ (vars.inputpayload.FULLNAME[0] default "Customer") ++ ",\n\n" ++
+										"Your deposit transaction has been completed successfully.\n\n" ++
+										"Transaction Details\n" ++
+										"------------------------------\n" ++
+										"Account Number : " ++ ((vars.dbAccount[0].ACCOUNTNUMBER default vars.accountNumber) as String) ++ "\n" ++
+										"Transaction ID : " ++ (vars.transactionId as String) ++ "\n" ++
+										"Amount Credited : ₹" ++ ((vars.amount default 0) as String) ++ "\n" ++
+										"Available Balance : ₹" ++ ((vars.db.BALANCE[0] default 0) as String) ++ "\n" ++
+										"Date & Time : " ++ ((now()) as String {format:"dd-MMM-yyyy hh:mm a"}) ++ "\n" ++
+										"Status : SUCCESS\n\n" ++
+										"Thank you for banking with " ++ (vars.inputpayload.BANKNAME[0] default "Real Bank") ++ ".\n\n" ++
+										"Security Tip: Never share your OTP, ATM PIN or CVV with anyone.\n\n" ++
+										"Regards,\n" ++
+										"Customer Relationship Team\n" ++
+										(vars.inputpayload.BANKNAME[0] default "Real Bank")]]]></sns:message>
+										</sns:publish>
+										  </when>
+										  <otherwise>
+										    <logger level="INFO" doc:name="AWS SNS optional skipped" message="AWS SNS notification skipped because AWS credentials are not configured." />
+										  </otherwise>
+										</choice>
+									</when>
+									<otherwise>
+										<logger level="INFO" doc:name="AWS SNS skipped" message="AWS SNS notification skipped because AWS credentials are not configured." />
+									</otherwise>
+								</choice>
 								<logger level="INFO" doc:name="SNS Response" doc:id="0463fd45-a998-432f-b66b-004822471188" message="#[payload]" />
 							</route>
 							<route>
-								<logger level="INFO" doc:name="Befrore twiliomessage services" doc:id="a954c4d9-2c5c-4bf6-a039-ea34b3e6eb77" message="=============Befrore exotel message services=======" />
+								<choice doc:name="Twilio notification enabled only when configured">
+									<when expression="#[!isEmpty('${twilio.accountSid}')]">
+<logger level="INFO" doc:name="Befrore twiliomessage services" doc:id="a954c4d9-2c5c-4bf6-a039-ea34b3e6eb77" message="=============Befrore exotel message services=======" />
 								<http:request method="POST" doc:name="calling twilio messaging services and the messages sent to the respective users" doc:id="54006dac-0b25-4dff-8dd2-f0c66f2e20f6" config-ref="HTTP_Request_configuration1" path="/2010-04-01/Accounts/${twilio.accountSid}/Messages.json">
 									<http:body><![CDATA[#[%dw 2.0
 output application/x-www-form-urlencoded
@@ -152,6 +175,11 @@ output application/x-www-form-urlencoded
 }]]]></http:body>
 								</http:request>
 								<logger level="INFO" doc:name="After twiliomessage services response" doc:id="a08d1f95-eb9f-431a-ab96-6f2893f547d7" message="=============After exotel message services response===========" />
+									</when>
+									<otherwise>
+										<logger level="INFO" doc:name="Twilio skipped" message="Twilio notification skipped because twilio.accountSid is not configured." />
+									</otherwise>
+								</choice>
 							
 </route>
 						
