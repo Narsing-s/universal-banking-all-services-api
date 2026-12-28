@@ -3,31 +3,37 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#10233f">
-  <title>Universal Banking | Operations Console</title>
+  <title>Universal Banking | Digital Banking</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
   <header class="topbar">
     <div class="brand-mark">UB</div>
-    <div class="brand-copy"><strong>Universal Banking</strong><span>All Services Operations Console</span></div>
+    <div class="brand-copy"><strong>Universal Banking</strong><span>Digital Banking Platform</span></div>
     <div class="connection"><span class="pulse"></span><span id="connection-label">API not checked</span></div>
   </header>
-  <main class="shell">
-    <section class="welcome">
-      <div><p class="eyebrow">BANKING OPERATIONS PLATFORM</p><h1>One console. Every banking journey.</h1><p class="sub">A live operations interface for your existing MuleSoft API.</p></div>
-    </section>
-    <section class="metrics" id="metrics">
-      <article><span>API status</span><strong id="metric-status">Unknown</strong><small>GET /health</small></article>
-      <article><span>Available modules</span><strong>11</strong><small>Separate operation tabs</small></article>
-      <article><span>API contract</span><strong>RAML 1.0</strong><small>Existing MuleSoft resources</small></article>
-    </section>
-    <nav class="tabs" id="tabs" aria-label="Banking modules"></nav>
-    <section class="workspace">
-      <div class="section-heading"><div><p class="eyebrow" id="section-eyebrow">OVERVIEW</p><h2 id="section-title">Dashboard</h2><p id="section-description">Check API connectivity and choose a banking operation.</p></div><button id="health-check" class="primary">Check API health</button></div>
-      <div id="operation-grid" class="operation-grid"></div>
-    </section>
-    <footer><span>Universal Banking · Mule Runtime 4.9</span><span>Use synthetic test data. This console does not connect to live payment networks.</span></footer>
-  </main>
+  <div class="shell app-layout">
+    <aside class="sidebar" aria-label="Banking navigation">
+      <div class="sidebar-heading"><span class="sidebar-kicker">YOUR BANK</span><strong>Banking services</strong><small>Choose a service to continue</small></div>
+      <nav class="tabs" id="tabs" aria-label="Banking modules"></nav>
+      <div class="sidebar-note"><span class="sidebar-note-icon">盾</span><div><strong>Secure banking workspace</strong><small>Requests are processed by your existing MuleSoft API.</small></div></div>
+    </aside>
+    <main class="main-content">
+      <section class="welcome">
+        <div><p class="eyebrow">DIGITAL BANKING</p><h1>Welcome to Universal Banking</h1><p class="sub">Manage your banking services from one secure, organised workspace.</p></div>
+      </section>
+      <section class="metrics" id="metrics">
+        <article><span>API status</span><strong id="metric-status">Unknown</strong><small>Live service connection</small></article>
+        <article><span>Available services</span><strong>11</strong><small>Dedicated service panels</small></article>
+        <article><span>Platform</span><strong>MuleSoft</strong><small>Existing API integration</small></article>
+      </section>
+      <section class="workspace">
+        <div class="section-heading"><div><p class="eyebrow" id="section-eyebrow">OVERVIEW</p><h2 id="section-title">Dashboard</h2><p id="section-description">Check API connectivity and choose a banking operation.</p></div><button id="health-check" class="primary">Check API health</button></div>
+        <div id="operation-grid" class="operation-grid"></div>
+      </section>
+      <footer><span>Universal Banking · Mule Runtime 4.9</span><span>Use synthetic test data. This console does not connect to live payment networks.</span></footer>
+    </main>
+  </div>
   <script src="./banking-ui.js"></script>
 </body>
 </html>
