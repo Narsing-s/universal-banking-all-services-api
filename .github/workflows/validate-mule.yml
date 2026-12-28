@@ -1,0 +1,109 @@
+name: Validate MuleSoft Application
+
+on:
+  push:
+    branches:
+      - feature/banking-operations-frontend
+    paths:
+      - "src/**"
+      - "pom.xml"
+      - "mule-artifact.json"
+      - ".github/workflows/validate-mule.yml"
+  pull_request:
+    branches:
+      - feature/banking-operations-frontend
+    paths:
+      - "src/**"
+      - "pom.xml"
+      - "mule-artifact.json"
+      - ".github/workflows/validate-mule.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mule-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: XML validation and Maven package (no deployment)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ANYPOINT_CLIENT_ID: ${{ secrets.ANYPOINT_CLIENT_ID }}
+      ANYPOINT_CLIENT_SECRET: ${{ secrets.ANYPOINT_CLIENT_SECRET }}
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Validate Mule XML files
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib
+          import sys
+          import xml.etree.ElementTree as ET
+
+          files = sorted(pathlib.Path("src/main/mule").rglob("*.xml"))
+          if not files:
+              raise SystemExit("No Mule XML files found under src/main/mule.")
+          failed = []
+          for path in files:
+              try:
+                  ET.parse(path)
+              except ET.ParseError as exc:
+                  failed.append(f"{path}: {exc}")
+          if failed:
+              print("\n".join(failed))
+              raise SystemExit(f"XML validation failed for {len(failed)} file(s).")
+          print(f"XML validation passed for {len(files)} Mule XML file(s).")
+          PY
+
+      - name: Configure Anypoint Exchange Maven credentials when available
+        if: ${{ env.ANYPOINT_CLIENT_ID != '' && env.ANYPOINT_CLIENT_SECRET != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from xml.sax.saxutils import escape
+          client_id = escape(os.environ["ANYPOINT_CLIENT_ID"])
+          client_secret = escape(os.environ["ANYPOINT_CLIENT_SECRET"])
+          settings = """<?xml version="1.0" encoding="UTF-8"?>
+          <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0">
+            <servers>
+              <server>
+                <id>anypoint-exchange-v3</id>
+                <username>~~~Client~~~</username>
+                <password>""" + client_id + "~?~" + client_secret + """</password>
+              </server>
+            </servers>
+          </settings>
+          """
+          os.makedirs(os.path.expanduser("~/.m2"), exist_ok=True)
+          with open(os.path.expanduser("~/.m2/settings.xml"), "w", encoding="utf-8") as f:
+              f.write(settings)
+          PY
+          chmod 600 ~/.m2/settings.xml
+
+      - name: Build Mule application
+        run: mvn --batch-mode --no-transfer-progress -U clean package
+
+      - name: Upload Mule application package
+        uses: actions/upload-artifact@v4
+        with:
+          name: universal-banking-mule-package
+          path: target/*.jar
+          if-no-files-found: error
+          retention-days: 7
