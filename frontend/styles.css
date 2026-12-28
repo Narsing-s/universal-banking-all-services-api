@@ -149,3 +149,47 @@ footer{display:flex;justify-content:space-between;gap:20px;color:#788da4;font-si
   footer{flex-direction:column;gap:6px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
+
+
+/* Separate banking-service workspace layout. API request and operation logic remain unchanged. */
+.app-layout{display:grid;grid-template-columns:252px minmax(0,1fr);gap:30px;align-items:start;padding-top:28px}
+.sidebar{position:sticky;top:104px;min-width:0;min-height:calc(100vh - 132px);padding:20px 14px;border:1px solid var(--line);border-radius:17px;background:linear-gradient(180deg,rgba(17,39,60,.96),rgba(9,25,41,.97));box-shadow:var(--shadow);display:flex;flex-direction:column}
+.sidebar-heading{display:grid;gap:5px;padding:4px 9px 19px;border-bottom:1px solid var(--line)}
+.sidebar-kicker{font-size:9px;letter-spacing:2px;font-weight:850;color:var(--gold)}
+.sidebar-heading strong{font-size:16px;letter-spacing:-.2px}
+.sidebar-heading small{font-size:10px;color:var(--muted)}
+.sidebar .tabs{display:flex;flex-direction:column;gap:5px;overflow:visible;padding:15px 0;border:0}
+.sidebar .tab{width:100%;display:flex;align-items:center;gap:11px;text-align:left;padding:11px 12px;border:1px solid transparent;border-radius:9px;color:#a9b8c9;background:transparent;font-size:12px}
+.sidebar .tab:before{content:"";width:7px;height:7px;flex:0 0 7px;border:1px solid #8da2b8;border-radius:2px;transform:rotate(45deg)}
+.sidebar .tab:hover{transform:none;background:rgba(215,183,121,.07);border-color:rgba(215,183,121,.16)}
+.sidebar .tab.active{color:#f2dfb9;background:linear-gradient(90deg,rgba(215,183,121,.17),rgba(215,183,121,.045));border-color:rgba(215,183,121,.32);box-shadow:inset 3px 0 var(--gold)}
+.sidebar .tab.active:before{background:var(--gold);border-color:var(--gold)}
+.sidebar-note{display:flex;align-items:flex-start;gap:10px;margin-top:auto;padding:13px 10px;border:1px solid rgba(121,215,196,.16);border-radius:11px;background:rgba(121,215,196,.045)}
+.sidebar-note-icon{display:grid;place-items:center;width:25px;height:25px;flex:0 0 25px;border-radius:7px;background:rgba(121,215,196,.12);color:var(--mint);font-size:13px}
+.sidebar-note div{display:grid;gap:4px}
+.sidebar-note strong{font-size:10px;color:#d9e8e5}
+.sidebar-note small{font-size:9px;line-height:1.5;color:#8fa9a8}
+.main-content{min-width:0;padding:0 0 5px}
+.main-content .welcome{grid-template-columns:1fr;margin:0 0 22px;padding:5px 0 0}
+.main-content .welcome h1{font-size:clamp(28px,3.1vw,40px);letter-spacing:-1.4px}
+.main-content .metrics{margin-bottom:22px}
+.main-content .workspace{padding-top:22px}
+.main-content .operation-grid{align-items:start}
+.main-content .op-card{height:fit-content}
+@media(max-width:900px){
+ .app-layout{grid-template-columns:1fr;gap:18px;padding-top:18px}
+ .sidebar{position:relative;top:auto;min-height:0;padding:13px}
+ .sidebar-heading{padding:3px 7px 12px}
+ .sidebar .tabs{flex-direction:row;overflow-x:auto;padding:12px 0 3px;scrollbar-width:thin}
+ .sidebar .tab{width:auto;flex:0 0 auto}
+ .sidebar .tab.active{box-shadow:inset 0 -3px var(--gold)}
+ .sidebar-note{display:none}
+ .main-content .welcome{margin-bottom:18px}
+}
+@media(max-width:600px){
+ .app-layout{padding:17px 12px 22px;gap:14px}
+ .sidebar{padding:10px;border-radius:13px}
+ .sidebar .tab{padding:9px 11px;font-size:10px}
+ .main-content .welcome h1{font-size:30px}
+ .main-content .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
