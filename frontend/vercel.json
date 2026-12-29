@@ -5,7 +5,9 @@
     { "src": "api/[...path].js", "use": "@vercel/node" },
     { "src": "index.html", "use": "@vercel/static" },
     { "src": "banking-ui.js", "use": "@vercel/static" },
-    { "src": "styles.css", "use": "@vercel/static" }
+    { "src": "styles.css", "use": "@vercel/static" },
+    { "src": "enterprise-dashboard.js", "use": "@vercel/static" },
+    { "src": "enterprise-dashboard.css", "use": "@vercel/static" }
   ],
   "routes": [
     { "src": "^/api/(.*)$", "dest": "/api/[...path].js" },
