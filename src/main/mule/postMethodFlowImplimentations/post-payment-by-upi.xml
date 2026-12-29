@@ -152,11 +152,6 @@ output application/json
 														<set-variable value="#[payload[0].ACCOUNTNUMBER as String]" doc:name="receiverAccount" doc:id="4c191cd8-be0a-485f-8492-f463e999c923" variableName="receiverAccount" />
 														<set-variable doc:name="receiverMobile" doc:id="c341487f-0b35-4a8e-9dd5-13b8a436bf5f" variableName="receiverMobile" value="#[payload[0].MOBILENUMBER as String]" />
 														<logger level="INFO" doc:name="Check Balance" doc:id="22f85678-9e26-4ad2-92ca-fe327daa41fd" message="===========Check Balance=============" />
- feature/banking-operations-frontend
-								<logger level="INFO" doc:name="UPI source balance decision" doc:id="d9d36f70-8c9b-4d1a-9a87-2c42d29ac123" message="UPI source balance check | account=#[vars.fromAccount] | available=#[vars.sourceBalance default 0] | requested=#[vars.amount default 0]" />
-=======
-                                <logger level="INFO" doc:name="UPI source balance decision" message="#['UPI source balance check | account=' ++ (vars.fromAccount as String) ++ ' | available=' ++ ((vars.sourceBalance default 0) as String) ++ ' | requested=' ++ ((vars.amount default 0) as String)]"/>
- main
 														<choice doc:name="Choice" doc:id="f3f3df30-5051-44ee-8b27-a006fae8595b">
 							<when expression="#[vars.sourceBalance &lt; vars.amount]">
 								<ee:transform doc:name="insufficient balance" doc:id="0af4c6c9-366f-4616-8b5f-6af8f0ea2957">
