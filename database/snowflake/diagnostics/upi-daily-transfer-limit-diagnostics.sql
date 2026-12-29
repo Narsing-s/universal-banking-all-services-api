@@ -1,0 +1,36 @@
+-- UPI daily transfer-limit diagnostics (read-only)
+-- Purpose: inspect today's transfer totals for one sender account when
+-- POST /payments/upi returns "Daily transfer limit exceeded."
+--
+-- Replace <SENDER_ACCOUNT_NUMBER> with a test account number.
+-- Run in the same Snowflake database/schema used by the Mule application.
+-- These queries do not modify banking data or reset/bypass any limit.
+
+-- 1) Break down today's records by transfer mode and status.
+--    This helps identify whether non-UPI or unsuccessful records are
+--    contributing to the amount used by the current limit calculation.
+SELECT
+    TRANSFERMODE,
+    STATUS,
+    COUNT(*) AS TRANSACTION_COUNT,
+    SUM(AMOUNT) AS TOTAL_AMOUNT
+FROM MONEY_TRANSFER_DETAILS
+WHERE FROMACCOUNT = '<SENDER_ACCOUNT_NUMBER>'
+  AND DATE(TRANSACTIONDATE) = CURRENT_DATE()
+GROUP BY TRANSFERMODE, STATUS
+ORDER BY TRANSFERMODE, STATUS;
+
+-- 2) Overall amount and record count for the sender today.
+SELECT
+    COUNT(*) AS TRANSACTION_COUNT,
+    COALESCE(SUM(AMOUNT), 0) AS TOTAL_AMOUNT
+FROM MONEY_TRANSFER_DETAILS
+WHERE FROMACCOUNT = '<SENDER_ACCOUNT_NUMBER>'
+  AND DATE(TRANSACTIONDATE) = CURRENT_DATE();
+
+-- Interpretation:
+-- Compare the totals with the configured daily transfer cap and the
+-- requested UPI amount. Confirm the intended business rule before changing
+-- the Mule query (for example, whether it should count only successful UPI
+-- transfers). Check transaction timestamp timezone and actual column/status
+-- values in the target schema before relying on the result.
