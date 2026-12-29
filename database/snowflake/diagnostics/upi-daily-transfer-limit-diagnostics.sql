@@ -67,3 +67,13 @@ SELECT
 -- the Mule query (for example, whether it should count only successful UPI
 -- transfers). Check transaction timestamp timezone and actual column/status
 -- values in the target schema before relying on the result.
+
+-- 6) Check the fully qualified table from the repository DDL.
+--    DDL location: MYDATABASE.PUBLIC.MONEY_TRANSFER_DETAILS.
+--    Compare this result with query 4. If query 4 is zero but this query
+--    returns rows, the Mule session's current database/schema may differ.
+SELECT
+    COUNT(*) AS TOTAL_RECORDS,
+    MIN(TRANSACTIONDATE) AS FIRST_TRANSACTION,
+    MAX(TRANSACTIONDATE) AS LAST_TRANSACTION
+FROM MYDATABASE.PUBLIC.MONEY_TRANSFER_DETAILS;
