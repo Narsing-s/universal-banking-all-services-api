@@ -28,6 +28,39 @@ FROM MONEY_TRANSFER_DETAILS
 WHERE FROMACCOUNT = '<SENDER_ACCOUNT_NUMBER>'
   AND DATE(TRANSACTIONDATE) = CURRENT_DATE();
 
+-- 3) Latest 20 records in the table (all accounts and dates).
+--    Use this to verify whether rows are being inserted at all and inspect
+--    the exact sender account/status/mode values stored.
+SELECT
+    TRANSACTIONID,
+    FROMACCOUNT,
+    BENEFICIARYACCOUNT,
+    TRANSFERMODE,
+    AMOUNT,
+    STATUS,
+    TRANSACTIONDATE
+FROM MONEY_TRANSFER_DETAILS
+ORDER BY TRANSACTIONDATE DESC
+LIMIT 20;
+
+-- 4) Table-wide row count and transaction date range.
+--    A zero count indicates that this table has no visible rows in the
+--    current Snowflake database/schema/session.
+SELECT
+    COUNT(*) AS TOTAL_RECORDS,
+    MIN(TRANSACTIONDATE) AS FIRST_TRANSACTION,
+    MAX(TRANSACTIONDATE) AS LAST_TRANSACTION
+FROM MONEY_TRANSFER_DETAILS;
+
+-- 5) Confirm the Snowflake session context and date/time.
+--    Compare CURRENT_DATABASE/CURRENT_SCHEMA with the database/schema
+--    configured for the Mule application's Snowflake connection.
+SELECT
+    CURRENT_DATABASE() AS CURRENT_DATABASE,
+    CURRENT_SCHEMA() AS CURRENT_SCHEMA,
+    CURRENT_DATE() AS CURRENT_DATE,
+    CURRENT_TIMESTAMP() AS CURRENT_TIMESTAMP;
+
 -- Interpretation:
 -- Compare the totals with the configured daily transfer cap and the
 -- requested UPI amount. Confirm the intended business rule before changing
