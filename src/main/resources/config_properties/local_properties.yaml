@@ -9,7 +9,7 @@ http:
 
 db:
  sf:
-  name: "WZLBGDE-JF76257"
+  name: "UJWQLZY-TB54880"
   warehouse: "COMPUTE_WH"
   database: "MYDATABASE"
   schema: "PUBLIC"
